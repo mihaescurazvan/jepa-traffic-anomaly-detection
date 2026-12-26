@@ -1,0 +1,4 @@
+# Short run to check the loss, the speed and the scores.
+base: convae.yaml
+steps: 2000
+eval_every: 1000

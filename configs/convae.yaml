@@ -1,0 +1,13 @@
+# ConvAE on gray frames, with the settings of the DoTA paper (p. 11) and of its code (ConvAE/train.py, a3d.py).
+model: convae
+seed: 0
+size: 227            # whole frame, no crop
+frames: 10           # frames per window
+frame_steps: [1]     # distances between the frames of a window, training only
+batch: 24
+optimizer: adagrad   # or adam
+lr: 0.01             # constant
+weight_decay: 0.0005
+clip_grad: 5
+steps: 20000
+eval_every: 2000
