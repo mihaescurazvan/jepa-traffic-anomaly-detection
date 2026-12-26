@@ -56,23 +56,35 @@ class Evaluator:
         self.clip = np.concatenate([np.full(k.sum(), i) for i, k in enumerate(keep)])
         self.raw, self.norm = WeightedAUC(s, y), WeightedAUC(m, y)
         bins = np.minimum((rel * BINS).astype(int), BINS - 1)
-        self.strata = [(np.flatnonzero(bins == b), WeightedAUC(s[bins == b], y[bins == b]))
-                       for b in range(BINS) if (bins == b).any()]
+        # vehicles often stand still after an accident, so any motion score is low there; the onset variant leaves
+        # out the frames after the anomaly
+        until = np.concatenate([(np.arange(len(z)) <= max(np.flatnonzero(z), default=len(z)))[k]
+                                for z, k in zip(labels, keep)])
+        self.strata, self.onset = ([(np.flatnonzero(use & (bins == b)), WeightedAUC(s[use & (bins == b)],
+                                                                                    y[use & (bins == b)]))
+                                    for b in range(BINS) if (use & (bins == b)).any()]
+                                   for use in (np.ones(len(s), bool), until))
         self.per_clip = np.array([WeightedAUC(np.asarray(x, float)[k], np.asarray(z)[k])(np.ones(k.sum()))[0]
                                   if k.any() else np.nan for x, z, k in zip(scores, labels, keep)])
 
     def __call__(self, weights=None):
         weights = np.ones(len(self.per_clip)) if weights is None else weights
         w = weights[self.clip]
-        parts = [auc(w[idx]) for idx, auc in self.strata]
-        total = sum(n for _, n in parts)
         ok = ~np.isnan(self.per_clip)
         return {
             "auc": self.raw(w)[0],
             "auc_minmax": self.norm(w)[0],
             "auc_clip": np.average(self.per_clip[ok], weights=weights[ok]),
-            "auc_position": sum(a * n for a, n in parts if n) / total if total else np.nan,
+            "auc_position": self.stratified(self.strata, w),
+            "auc_onset": self.stratified(self.onset, w),
         }
+
+    @staticmethod
+    def stratified(strata, w):
+        """Mean AUC of the intervals of relative position, weighted by the number of pairs."""
+        parts = [auc(w[idx]) for idx, auc in strata]
+        total = sum(n for _, n in parts)
+        return sum(a * n for a, n in parts if n) / total if total else np.nan
 
 
 def bootstrap(evaluators, groups, n=1000, seed=0):
