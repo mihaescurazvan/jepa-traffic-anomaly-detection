@@ -69,6 +69,15 @@ def test_crop_at_whole_pixels_copies_the_image():
     assert np.array_equal(out, image[10:10 + out.shape[0], 20:20 + out.shape[1]])
 
 
+def test_whole_pixels_copy_the_image_and_stay_inside():
+    image = texture()
+    path = shake.whole_pixels(shake.window_path(shake.velocity(groups()["high"], 200, "whole"), SHAPE))
+    for x, y in path.astype(int):
+        out = shake.crop(image, (x, y))
+        assert out.shape == (126, 190) and np.array_equal(out, image[y:y + 126, x:x + 190])
+    assert np.array_equal(shake.whole_pixels(shake.still_path(3, SHAPE)), [[24, 16]] * 3)
+
+
 def test_measured_camera_motion_is_the_opposite_of_the_window():
     image = texture()
     a, b = shake.crop(image, (20.25, 12.25)), shake.crop(image, (22.0, 11.5))

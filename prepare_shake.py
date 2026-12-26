@@ -17,6 +17,7 @@ from tad.data.dota import is_consistent, load_split, split_dev
 from tad.data.frames import image_files, load_frames
 
 REPEATS = {"ped1": 10, "ped2": 3}  # random paths per speed; Ped2 has only 12 test clips
+WHOLE = [("control", None, 0)] + [(f"high_r{r}", "high", r) for r in range(3)]  # check without interpolation, Ped1
 
 
 def measure(job):
@@ -96,6 +97,7 @@ def main():
     ap.add_argument("--root", default="data/ucsd")
     ap.add_argument("--masks", default="data/ucsd/x/UCSD_Anomaly_Dataset.v1p2", help="extracted archive, for the masks")
     ap.add_argument("--out", default="data/ucsd_shake")
+    ap.add_argument("--whole-pixels", action="store_true", help="only the check without interpolation (ped1_whole_*)")
     ap.add_argument("--example", default=None, help="only a video of this test clip of Ped1")
     ap.add_argument("--report", default="results/any_video/shake_visible.md")
     ap.add_argument("--workers", type=int, default=8)
@@ -109,6 +111,19 @@ def main():
     print(f"median displacement per frame, % of the width: {speeds}")
     if a.example:
         return example(a.example, groups, out)
+
+    if a.whole_pixels:
+        jobs = []
+        for suffix, level, repeat in WHOLE:
+            for part in ("train", "test"):
+                for d in sorted((Path(a.root) / "ped1" / part).iterdir()):
+                    files = image_files(d)
+                    shape = cv2.imread(str(files[0]), cv2.IMREAD_GRAYSCALE).shape
+                    path = path_of(f"ped1/{part}/{d.name}", level, repeat, len(files), shape, groups)
+                    jobs.append((d, out / f"ped1_whole_{suffix}" / part / d.name, shake.whole_pixels(path)))
+        with Pool(a.workers) as pool:
+            pool.map(write_clip, jobs, chunksize=4)
+        return print(f"{len(jobs)} clips without interpolation")
 
     jobs, rows = [], []
     for scene, repeats in REPEATS.items():

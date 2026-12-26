@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from evaluate import labelled_clips
-from prepare_shake import REPEATS, conditions, path_of
+from prepare_shake import REPEATS, WHOLE, conditions, path_of
 from tad.data import shake
 from tad.data.frames import clip_folder, load_frames
 from tad.eval.metrics import Evaluator, bootstrap, fill_missing, interval
@@ -72,10 +72,38 @@ def secondary(names, points, boots, metric="auc_onset"):
     return text
 
 
+def whole_pixels(clips, labels, scores, n, metric="auc_onset"):
+    """Loss at high speed on the same paths, with interpolated frames and with frames copied at whole pixels."""
+    keys = [(m, kind, suffix) for m in METHODS | DIAGNOSTICS for kind in ("", "whole_") for suffix, _, _ in WHOLE]
+    evaluators = [Evaluator(fill_missing(load_scores(
+        Path(scores) / f"{(METHODS | DIAGNOSTICS)[m].format(f'ped1_{kind}{suffix}')}.npz", clips)), labels)
+        for m, kind, suffix in keys]
+    boots = {k: b[metric] for k, b in zip(keys, bootstrap(evaluators, [c.name for c in clips], n))}
+    points = {k: ev()[metric] for k, ev in zip(keys, evaluators)}
+    moving = [s for s, level, _ in WHOLE if level]
+
+    def loss(source, m, kind):
+        return np.mean([source[m, kind, s] for s in moving], axis=0) - source[m, kind, "control"]
+
+    text = (f"ped1, high speed, first {len(moving)} paths, {metric}: the window at whole pixels, without interpolation, against "
+            f"the interpolated frames of the main result. 95% bootstrap intervals over {len(clips)} clips (n = {n}).\n\n"
+            "| method | still window, whole pixels | change, interpolated | change, whole pixels | "
+            "whole pixels - interpolated | share of the change that remains (%) |\n|---|---:|---:|---:|---:|---:|\n")
+    for m in METHODS | DIAGNOSTICS:
+        (d0, b0), (d1, b1) = ((loss(points, m, k), loss(boots, m, k)) for k in ("", "whole_"))
+        still = summary(points[m, "whole_", "control"], boots[m, "whole_", "control"])
+        # the share has no meaning if the interpolated change may be zero
+        share = cell(summary(100 * d1 / d0, 100 * b1 / b0)) if interval(b0)[1] < 0 else "-"
+        text += (f"| {m} | {cell(still)} | {cell(summary(d0, b0), True)} | {cell(summary(d1, b1), True)} | "
+                 f"{cell(summary(d1 - d0, b1 - b0), True)} | {share} |\n")
+    return text
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", choices=["ped1", "ped2"], required=True)
     ap.add_argument("--speed-only", action="store_true", help="only the check that the motion does not follow the labels")
+    ap.add_argument("--whole-pixels", action="store_true", help="only the check without interpolation, high speed")
     ap.add_argument("--root", default="data/ucsd")
     ap.add_argument("--scores", default="scores/shake")
     ap.add_argument("--bootstrap", type=int, default=1000)
@@ -84,6 +112,12 @@ def main():
     repeats = REPEATS[a.scene]
 
     clips, labels = labelled_clips(Path(a.root) / f"{a.scene}.json")
+    if a.whole_pixels:
+        text = whole_pixels(clips, labels, a.scores, a.bootstrap)
+        print(text)
+        if a.out:
+            Path(a.out + ".md").write_text(text)
+        return
     with np.load("runs/camera_motion_fit.npz") as f:
         groups = shake.thirds({k: f[k] for k in f.files})
     names, evaluators = [], []

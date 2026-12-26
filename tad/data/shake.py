@@ -67,6 +67,11 @@ def still_path(num_frames, shape):
     return np.repeat(corner[None], num_frames, 0)
 
 
+def whole_pixels(path):
+    """The same path without fractions of a pixel: crop then copies the image and nothing is interpolated."""
+    return np.round(path)
+
+
 def crop(image, corner, interpolation=cv2.INTER_LANCZOS4):
     """The window with the given top left corner, moved by fractions of a pixel."""
     h, w = image.shape[:2]
