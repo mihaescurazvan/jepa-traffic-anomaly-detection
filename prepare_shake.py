@@ -16,7 +16,7 @@ from tad.data import shake
 from tad.data.dota import is_consistent, load_split, split_dev
 from tad.data.frames import image_files, load_frames
 
-SCENES = ("ped1", "ped2")
+REPEATS = {"ped1": 10, "ped2": 3}  # random paths per speed; Ped2 has only 12 test clips
 
 
 def measure(job):
@@ -96,7 +96,6 @@ def main():
     ap.add_argument("--root", default="data/ucsd")
     ap.add_argument("--masks", default="data/ucsd/x/UCSD_Anomaly_Dataset.v1p2", help="extracted archive, for the masks")
     ap.add_argument("--out", default="data/ucsd_shake")
-    ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--example", default=None, help="only a video of this test clip of Ped1")
     ap.add_argument("--report", default="results/any_video/shake_visible.md")
     ap.add_argument("--workers", type=int, default=8)
@@ -112,10 +111,10 @@ def main():
         return example(a.example, groups, out)
 
     jobs, rows = [], []
-    for scene in SCENES:
+    for scene, repeats in REPEATS.items():
         masks = {d.name[:-3]: [cv2.imread(str(f), cv2.IMREAD_GRAYSCALE) > 0 for f in image_files(d)]
                  for d in sorted((Path(a.masks) / f"UCSD{scene}" / "Test").glob("Test*_gt"))}
-        for suffix, level, repeat in conditions(a.repeats):
+        for suffix, level, repeat in conditions(repeats):
             shares, speed = [], []
             for part in ("train", "test"):
                 for d in sorted((Path(a.root) / scene / part).iterdir()):
