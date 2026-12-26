@@ -1,0 +1,3 @@
+annotations: ../third_party/Detection-of-Traffic-Anomaly/dataset
+frames: data/dota/frames
+scores: scores
