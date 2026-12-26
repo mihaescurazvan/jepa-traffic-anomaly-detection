@@ -1,0 +1,94 @@
+method,metric,condition,value,low,high
+HOF + GMM per region,auc_onset,control,75.4,60.28,88.91
+HOF + GMM per region,auc_onset,low - control,-17.41,-28.74,1.36
+HOF + GMM per region,auc_onset,medium - control,-16.3,-27.8,-2.34
+HOF + GMM per region,auc_onset,high - control,-18.49,-28.99,-5.66
+Flow prediction,auc_onset,control,55.47,31.05,88.86
+Flow prediction,auc_onset,low - control,-5.47,-24.59,16.02
+Flow prediction,auc_onset,medium - control,-3.0,-25.76,16.49
+Flow prediction,auc_onset,high - control,-4.31,-25.47,14.14
+Bayesian surprise,auc_onset,control,59.76,30.67,90.95
+Bayesian surprise,auc_onset,low - control,-4.08,-24.19,18.81
+Bayesian surprise,auc_onset,medium - control,-4.95,-28.95,18.41
+Bayesian surprise,auc_onset,high - control,-10.13,-34.53,14.77
+"HOG + residual HOF + MBH, kNN",auc_onset,control,69.05,46.61,90.17
+"HOG + residual HOF + MBH, kNN",auc_onset,low - control,-4.39,-14.34,8.23
+"HOG + residual HOF + MBH, kNN",auc_onset,medium - control,-6.48,-17.1,6.59
+"HOG + residual HOF + MBH, kNN",auc_onset,high - control,-13.19,-27.64,3.8
+"Color histogram, chi-square (gray video: brightness only)",auc_onset,control,64.56,56.33,72.73
+"Color histogram, chi-square (gray video: brightness only)",auc_onset,low - control,-12.92,-21.79,-2.62
+"Color histogram, chi-square (gray video: brightness only)",auc_onset,medium - control,-14.48,-25.92,-2.96
+"Color histogram, chi-square (gray video: brightness only)",auc_onset,high - control,-14.39,-25.59,-1.62
+Optical flow,auc_onset,control,67.05,41.83,93.14
+Optical flow,auc_onset,low - control,-16.23,-38.41,9.05
+Optical flow,auc_onset,medium - control,-15.76,-40.67,7.47
+Optical flow,auc_onset,high - control,-18.92,-42.4,5.61
+Residual flow,auc_onset,control,68.31,53.01,89.3
+Residual flow,auc_onset,low - control,-0.33,-10.81,9.24
+Residual flow,auc_onset,medium - control,3.94,-4.96,11.86
+Residual flow,auc_onset,high - control,-1.75,-8.13,4.26
+Residual flow - optical flow,auc_onset,low - control,15.9,-12.91,41.16
+Residual flow - optical flow,auc_onset,medium - control,19.7,-8.39,46.33
+Residual flow - optical flow,auc_onset,high - control,17.17,-8.51,40.95
+HOF + GMM per region,auc_position,control,72.99,57.54,86.92
+HOF + GMM per region,auc_position,low - control,-14.04,-26.78,3.37
+HOF + GMM per region,auc_position,medium - control,-14.97,-26.93,-2.08
+HOF + GMM per region,auc_position,high - control,-15.57,-27.34,-0.9
+Flow prediction,auc_position,control,53.84,34.08,73.75
+Flow prediction,auc_position,low - control,-3.21,-18.11,15.45
+Flow prediction,auc_position,medium - control,-2.47,-16.18,14.3
+Flow prediction,auc_position,high - control,-2.2,-17.07,13.68
+Bayesian surprise,auc_position,control,62.65,37.34,86.83
+Bayesian surprise,auc_position,low - control,-5.8,-20.43,13.31
+Bayesian surprise,auc_position,medium - control,-8.41,-26.89,13.08
+Bayesian surprise,auc_position,high - control,-13.65,-34.08,8.92
+"HOG + residual HOF + MBH, kNN",auc_position,control,69.79,49.35,85.43
+"HOG + residual HOF + MBH, kNN",auc_position,low - control,-4.69,-12.94,6.63
+"HOG + residual HOF + MBH, kNN",auc_position,medium - control,-8.9,-18.3,3.46
+"HOG + residual HOF + MBH, kNN",auc_position,high - control,-14.24,-26.14,1.11
+"Color histogram, chi-square (gray video: brightness only)",auc_position,control,65.54,57.32,73.17
+"Color histogram, chi-square (gray video: brightness only)",auc_position,low - control,-12.6,-20.05,-2.56
+"Color histogram, chi-square (gray video: brightness only)",auc_position,medium - control,-15.73,-25.71,-4.23
+"Color histogram, chi-square (gray video: brightness only)",auc_position,high - control,-15.48,-25.35,-4.05
+Optical flow,auc_position,control,68.16,45.84,86.25
+Optical flow,auc_position,low - control,-16.31,-34.44,6.23
+Optical flow,auc_position,medium - control,-17.62,-34.97,4.48
+Optical flow,auc_position,high - control,-21.68,-40.69,1.81
+Residual flow,auc_position,control,67.59,54.09,81.79
+Residual flow,auc_position,low - control,-0.61,-10.82,8.59
+Residual flow,auc_position,medium - control,2.58,-6.58,10.54
+Residual flow,auc_position,high - control,-0.89,-6.69,4.54
+Residual flow - optical flow,auc_position,low - control,15.7,-12.38,35.61
+Residual flow - optical flow,auc_position,medium - control,20.2,-6.79,40.32
+Residual flow - optical flow,auc_position,high - control,20.79,-4.2,40.27
+HOF + GMM per region,auc,control,74.74,62.27,86.42
+HOF + GMM per region,auc,low - control,-13.82,-23.76,-3.13
+HOF + GMM per region,auc,medium - control,-14.53,-23.27,-5.56
+HOF + GMM per region,auc,high - control,-16.76,-26.65,-5.84
+Flow prediction,auc,control,57.43,38.7,77.14
+Flow prediction,auc,low - control,-7.2,-22.34,8.3
+Flow prediction,auc,medium - control,-3.78,-18.81,11.01
+Flow prediction,auc,high - control,-4.23,-19.44,12.87
+Bayesian surprise,auc,control,70.51,48.74,89.98
+Bayesian surprise,auc,low - control,-11.68,-23.73,2.29
+Bayesian surprise,auc,medium - control,-12.89,-29.57,6.5
+Bayesian surprise,auc,high - control,-17.59,-33.54,1.52
+"HOG + residual HOF + MBH, kNN",auc,control,79.19,64.37,89.98
+"HOG + residual HOF + MBH, kNN",auc,low - control,-9.19,-15.05,-3.42
+"HOG + residual HOF + MBH, kNN",auc,medium - control,-12.35,-20.42,-4.06
+"HOG + residual HOF + MBH, kNN",auc,high - control,-18.19,-27.05,-8.1
+"Color histogram, chi-square (gray video: brightness only)",auc,control,67.94,59.22,75.96
+"Color histogram, chi-square (gray video: brightness only)",auc,low - control,-15.93,-23.81,-7.43
+"Color histogram, chi-square (gray video: brightness only)",auc,medium - control,-18.79,-29.52,-7.52
+"Color histogram, chi-square (gray video: brightness only)",auc,high - control,-18.26,-29.46,-5.61
+Optical flow,auc,control,76.32,58.87,89.61
+Optical flow,auc,low - control,-23.59,-37.32,-7.98
+Optical flow,auc,medium - control,-24.56,-38.19,-8.39
+Optical flow,auc,high - control,-27.64,-41.82,-10.31
+Residual flow,auc,control,76.55,69.45,86.9
+Residual flow,auc,low - control,-3.54,-12.04,2.7
+Residual flow,auc,medium - control,0.9,-7.33,7.01
+Residual flow,auc,high - control,-3.44,-7.99,0.07
+Residual flow - optical flow,auc,low - control,20.04,-0.99,37.27
+Residual flow - optical flow,auc,medium - control,25.46,5.69,41.03
+Residual flow - optical flow,auc,high - control,24.19,5.47,39.91
