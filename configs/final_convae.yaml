@@ -16,3 +16,5 @@ seeds:
   2: {config: configs/convae_seed2.yaml, weights: runs/convae_seed2/step014000.pt}
 sha256:                   # of the weights
   0: f20844d511a8c3a70f29688ff9f0ed735db47ff68b76fe2e193ee4023f1e0a65
+  1: f22cb4700f57e5fd1a9ff00da45090f87114b4246859901b4e95b89fc31dddaa
+  2: 4d5d1f80ec4460d61502d262fea7a6af1d81569e9b5112fb369d5db8dd2e6948
