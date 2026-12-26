@@ -1,0 +1,9 @@
+# Budget check only, written on 27.12.2026 before the run: does auc_onset still rise after 20,000 steps?
+# The final ConvAE in configs/final_convae.yaml does not change, whatever the result is. No step is chosen from this run.
+# Read with the score mean_s1 on the development split. The rise after 20,000 steps counts as clear and steady only if
+#   clear:  the paired 95% interval (bootstrap over clips) of auc_onset at 100,000 minus 20,000 steps is above zero;
+#   steady: the mean of 80,000-100,000 is above that of 50,000-70,000, which is above that of 20,000-40,000.
+# If both hold, a larger budget is discussed for all trained methods, not only for this one.
+base: convae.yaml
+steps: 100000
+eval_every: 10000
