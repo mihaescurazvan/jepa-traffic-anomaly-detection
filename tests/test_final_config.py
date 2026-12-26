@@ -1,10 +1,15 @@
 import re
+from pathlib import Path
 
+import pytest
 import yaml
 
 import literature_scores
 import normality_scores
+from seeds_table import seed_interval
 from tad.classic import color, combinations, descriptors, motion, regions, surprise
+from tad.config import load_config
+from tad.reconstruction import MAIN
 from tests.conftest import ROOT
 
 CONFIG = yaml.safe_load((ROOT / "configs" / "final_classic.yaml").read_text())
@@ -39,3 +44,19 @@ def test_commands_write_the_listed_scores():
             assert ("_zones/" in m["scores"]) == ("--zones" in m["command"])
         smoothing = m["parameters"]["smoothing"]
         assert "classic_scores" in m["command"] or stem.endswith(f"_mean_s{smoothing}.npz")
+
+
+def test_the_final_convae_differs_between_seeds_only_by_the_seed():
+    final = yaml.safe_load((ROOT / "configs" / "final_convae.yaml").read_text())
+    base = load_config(ROOT / final["config"])
+    assert final["score"] == MAIN and final["frames_without_score"] == base["frames"] - 1
+    for step in (final["step"], final["also_report"]["step"]):
+        assert step % base["eval_every"] == 0 and step <= base["steps"]
+    for seed, run in final["seeds"].items():
+        assert load_config(ROOT / run["config"]) == base | {"seed": seed}
+        assert run["weights"] == f"runs/{Path(run['config']).stem}/step{final['step']:06d}.pt"
+
+
+def test_interval_over_three_seeds():
+    # mean 58, standard deviation 1, Student quantile 4.303 with 2 degrees of freedom
+    assert seed_interval([57, 58, 59]) == pytest.approx((58 - 4.303 / 3 ** 0.5, 58 + 4.303 / 3 ** 0.5), abs=1e-3)

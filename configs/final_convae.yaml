@@ -1,0 +1,18 @@
+# ConvAE for the single run on the DoTA test split, fixed on 26.12.2026, before the training of seeds 1 and 2.
+# The test split is run once, for all methods together, at the end. Nothing here changes after it,
+# nor after the results of the other seeds.
+# The step was chosen on the development split (327 clips), by auc_onset of the score mean_s1 of seed 0, and the score
+# only at that step (results/dota/convae_epochs.md).
+test_run: pending
+config: configs/convae.yaml
+step: 14000
+score: mean_s1            # causal: mean error of the last frame of the window that ends at the frame, no smoothing
+frames_without_score: 9   # NaN; the evaluation gives them the first valid score of the clip
+report: mean of the metric over the seeds; the scores of the seeds are not combined
+also_report: {step: 20000}
+seeds:
+  0: {config: configs/convae.yaml, weights: runs/convae/step014000.pt}
+  1: {config: configs/convae_seed1.yaml, weights: runs/convae_seed1/step014000.pt}
+  2: {config: configs/convae_seed2.yaml, weights: runs/convae_seed2/step014000.pt}
+sha256:                   # of the weights
+  0: f20844d511a8c3a70f29688ff9f0ed735db47ff68b76fe2e193ee4023f1e0a65
