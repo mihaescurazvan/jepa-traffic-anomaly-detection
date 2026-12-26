@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 import pytest
 
-from tad.classic.combinations import COUNTS, Combinations, align, cube_gradients
+from tad.classic.combinations import Combinations, align, cube_counts, cube_gradients
 from tad.classic.motion import camera_motion
 from tad.classic.surprise import CELLS, CHANNELS, cell_source, channels, gamma_kl, surprise
 from tests.test_classic import translation, with_object
@@ -44,9 +44,12 @@ def test_a_subspace_must_cover_several_clips():
 
 def test_alignment_removes_the_temporal_gradient_of_the_camera():
     f = gray(translation(5, 6, 0))
-    raw = cube_gradients(f)
-    assert [len(g) for g in raw] == COUNTS and raw[0].shape[1] == 1500
-    aligned = cube_gradients(*align(f, [camera_motion(a, b)[0] for a, b in zip(f, f[1:])]))
+    raw, motion = cube_gradients(f)
+    assert [len(g) for g in raw] == cube_counts("wide") and raw[0].shape[1] == 1500
+    assert sum(cube_counts("paper")) == 208 == sum(len(g) for g in cube_gradients(f, scales="paper")[0])
+    aligned, _ = cube_gradients(*align(f, [camera_motion(a, b)[0] for a, b in zip(f, f[1:])]))
+    assert cube_gradients(f, kind="temporal")[0][0].shape == (8, 500) and motion[2].min() > 1
+    assert max(m.max() for m in cube_gradients([f[0]] * 5)[1]) == 0  # nothing moves
     time = slice(1000, 1500)
     ok = np.isfinite(aligned[2]).all(1)
     assert 0.6 < ok.mean() < 1  # the cubes at the side that the older frames do not cover have no value

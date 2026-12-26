@@ -30,3 +30,9 @@ def test_archive_to_folder(tmp_path):
     assert len(list((tmp_path / "a_000001" / "images").glob("*.jpg"))) == 2
     assert convert(("b_000001", found["b_000001"], tmp_path, 256, 95))[2]
     assert not (tmp_path / "b_000001" / "images").exists()
+
+
+def test_ucsd_labels():
+    from prepare_ucsd import read_labels
+    text = "TestVideoFile = {};\nTestVideoFile{end+1}.gt_frame = [61:180];\nTestVideoFile{end+1}.gt_frame = [5:90, 140:200];"
+    assert read_labels(text) == [[[60, 180]], [[4, 90], [139, 200]]]

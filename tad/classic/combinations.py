@@ -3,10 +3,20 @@ import cv2
 import numpy as np
 from sklearn.cluster import KMeans
 
-SCALES = ((20, 40), (40, 70), (90, 160))  # rows, columns of the resized frames
+# rows, columns of the resized frames: for 16:9 videos, and as in the paper
+SCALES = {"wide": ((20, 40), (40, 70), (90, 160)), "paper": ((20, 20), (30, 40), (120, 160))}
 CELL, LENGTH = 10, 5  # a cube has 10x10 pixels in 5 frames
-COUNTS = [h // CELL * (w // CELL) for h, w in SCALES]  # 8, 28 and 144 cubes
-WEIGHTS = np.repeat([4.0, 2.0, 1.0], COUNTS)  # the weights 2^(n-i) of the frame score in the paper
+STATIC = 1.0  # cubes with a smaller mean change (gray levels per frame) are background and never abnormal
+
+
+def cube_counts(scales):
+    """Cubes per scale: 8, 28 and 144, or 4, 12 and 192."""
+    return [h // CELL * (w // CELL) for h, w in SCALES[scales]]
+
+
+def cube_weights(scales):
+    """The weights 2^(n-i) of the frame score in the paper."""
+    return np.repeat([4.0, 2.0, 1.0], cube_counts(scales))
 
 
 def align(frames, homographies):
@@ -24,21 +34,27 @@ def align(frames, homographies):
     return out[::-1], inside
 
 
-def cube_gradients(frames, inside=None):
-    """One (cubes, 1500) array per scale: x, y and t gradients; NaN for cubes with uncovered pixels."""
-    out = []
-    for h, w in SCALES:
+def cube_gradients(frames, inside=None, scales="wide", kind="3d"):
+    """(features, motion), one array per scale. 3d: x, y and t gradients (1500 values), as in the paper of Lu et al.;
+    temporal: size of the t gradient (500 values), the length given by Ionescu et al. (2017) for the same method.
+    motion is the mean size of the t gradient. Cubes with uncovered pixels are NaN."""
+    out, motion = [], []
+    for h, w in SCALES[scales]:
         v = np.stack([cv2.resize(f.astype(np.float32), (w, h), interpolation=cv2.INTER_AREA) for f in frames])
         gt, gy, gx = np.gradient(v)
         g = np.stack([gx, gy, gt])  # (3, T, h, w)
         g = g.reshape(3, LENGTH, h // CELL, CELL, w // CELL, CELL).transpose(2, 4, 0, 1, 3, 5)
         g = g.reshape(h // CELL * (w // CELL), -1)
+        temporal = np.abs(g[:, 1000:])
+        size = temporal.mean(1)
+        g = g if kind == "3d" else temporal
         if inside is not None:
             m = cv2.resize(inside, (w, h), interpolation=cv2.INTER_AREA)
             m = m.reshape(h // CELL, CELL, w // CELL, CELL).min((1, 3)).ravel()
-            g[m < 0.99] = np.nan
+            g[m < 0.99], size[m < 0.99] = np.nan, np.nan
         out.append(g)
-    return out
+        motion.append(size)
+    return out, motion
 
 
 def projection_error(x, basis):

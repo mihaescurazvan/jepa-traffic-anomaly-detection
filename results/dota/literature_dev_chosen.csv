@@ -1,3 +1,3 @@
 descriptor,model,chosen,auc,auc_minmax,auc_clip,auc_position,auc_onset,onset_low,onset_high,best,best_onset,tied,configurations
 channels,surprise,channels_raw_surprise_z0.7_mean_s5,67.69,70.1,73.75,67.01,58.39,54.09,63.33,channels_raw_surprise_z0.95_mean_s5,60.13,12,24
-grad3d,scl,grad3d_raw_scl_l0.2_mean_s1,60.61,69.38,72.67,59.43,54.71,49.6,60.17,grad3d_raw_scl_l0.04_max_s5,57.53,9,24
+grad3d,scl,grad3d_raw_scl_l0.2_mean_s1,66.5,69.54,73.82,65.49,55.91,51.35,61.08,grad3d_raw_scl_l0.04_mean_s5,56.09,16,24
