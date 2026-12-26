@@ -53,6 +53,14 @@ def split_dev(train, fraction=0.1, seed=0):
     return [c for c in train if c.source not in dev], [c for c in train if c.source in dev]
 
 
+def sample_clips(clips, n=None, seed=0):
+    """n clips in a fixed random order, the same for every method; all clips without n."""
+    if not n:
+        return clips
+    keep = sorted(clips, key=lambda c: hashlib.md5(f"{seed}:{c.name}".encode()).hexdigest())[:n]
+    return sorted(keep, key=lambda c: c.name)
+
+
 def normal_windows(clip, length, stride=1, step=1):
     """First frames of the windows that end before the anomaly: the only training data allowed."""
     span = (length - 1) * step + 1

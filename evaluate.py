@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from tad.data.dota import is_consistent, load_split, split_dev
+from tad.data.dota import is_consistent, load_split, sample_clips, split_dev
 from tad.eval.metrics import Evaluator, bootstrap, fill_missing, interval
 from tad.eval.position import position_baselines
 from tad.scores import load_scores
@@ -20,6 +20,7 @@ def main():
     ap.add_argument("--scores", nargs="*", default=[])
     ap.add_argument("--split", choices=["dev", "test"], default="dev")
     ap.add_argument("--subset", choices=list(SUBSETS), default="all")
+    ap.add_argument("--clips", type=int, default=None, help="only a fixed random sample of the clips")
     ap.add_argument("--resample", choices=["clip", "source"], default="clip", help="unit of the bootstrap")
     ap.add_argument("--bootstrap", type=int, default=1000)
     ap.add_argument("--paths", default="configs/paths.yaml")
@@ -30,6 +31,7 @@ def main():
     train = [c for c in load_split(root, "train") if is_consistent(c)]
     fit, dev = split_dev(train)
     clips = [c for c in (load_split(root, "val") if a.split == "test" else dev) if SUBSETS[a.subset](c)]
+    clips = sample_clips(clips, a.clips)
     labels = [c.labels for c in clips]
 
     methods = position_baselines(clips, train if a.split == "test" else fit)
