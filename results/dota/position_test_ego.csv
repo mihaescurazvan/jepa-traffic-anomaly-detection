@@ -1,0 +1,5 @@
+method,auc,auc_low,auc_high,auc_minmax,auc_minmax_low,auc_minmax_high,auc_clip,auc_clip_low,auc_clip_high,auc_position,auc_position_low,auc_position_high
+random,50.1,49.69,50.55,50.12,49.71,50.56,49.99,49.5,50.48,50.1,49.61,50.61
+frame_index,61.99,60.25,63.69,60.0,58.62,61.42,60.9,59.34,62.36,51.57,49.07,54.1
+anomaly_frequency,75.84,74.29,77.3,75.88,74.32,77.36,80.99,79.4,82.45,52.42,49.8,55.13
+middle,79.49,78.14,80.76,79.48,78.13,80.75,81.88,80.24,83.44,53.49,53.11,53.87
