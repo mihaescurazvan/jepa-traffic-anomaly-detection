@@ -19,11 +19,11 @@ def gradient(channel):
             cv2.filter2D(f, -1, kernel.T, borderType=cv2.BORDER_REPLICATE))
 
 
-def cell_index(shape):
+def cell_index(shape, cells=CELLS):
     """Cell number of every pixel, row by row."""
-    r = np.arange(shape[0]) * CELLS[0] // shape[0]
-    c = np.arange(shape[1]) * CELLS[1] // shape[1]
-    return r[:, None] * CELLS[1] + c[None]
+    r = np.arange(shape[0]) * cells[0] // shape[0]
+    c = np.arange(shape[1]) * cells[1] // shape[1]
+    return r[:, None] * cells[1] + c[None]
 
 
 def orientation_histograms(dx, dy, signed):

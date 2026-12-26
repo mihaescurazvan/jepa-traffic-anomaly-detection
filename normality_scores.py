@@ -53,10 +53,10 @@ def extract(clips, frames_root, picks, cache, workers):
     return cache
 
 
-def training_picks(clips, per_clip, seed=0):
+def training_picks(clips, per_clip, seed=0, first=1):
     """The same number of random normal frames from every clip (all of them in the shortest clips)."""
     rng = np.random.default_rng(seed)
-    return [np.sort(rng.permutation(np.arange(1, c.start))[:per_clip]) if c.start > 1 else np.arange(0) for c in clips]
+    return [np.sort(rng.permutation(np.arange(first, max(c.start, first)))[:per_clip]) for c in clips]
 
 
 def prepare(path, descriptor, norm, eps=None):

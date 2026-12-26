@@ -18,7 +18,7 @@ def texture(h, w, seed=0):
 
 
 def translation(n=6, dx=5, dy=2):
-    big = texture(H + 100, W + 100)
+    big = texture(H + 100 + n * abs(dy), W + 100 + n * abs(dx))
     return np.stack([big[50 + dy * t:50 + dy * t + H, 50 + dx * t:50 + dx * t + W] for t in range(n)])
 
 

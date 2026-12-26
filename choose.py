@@ -16,8 +16,9 @@ from tad.scores import load_scores
 
 CRITERION = "auc_onset"
 # from the simplest value to the most complex one; a tie goes to the simpler configuration
-ORDER = [["none", "l2hys"], ["diagonal", "full", "q10", "q50", "k1", "k5", "K5", "K64", "nu0.1", "nu0.01"],
-         ["mean", "max", "top3"], ["s1", "s5"]]
+ORDER = [["none", "l2hys", "raw", "aligned"],
+         ["diagonal", "full", "q10", "q50", "k1", "k5", "K5", "K64", "nu0.1", "nu0.01", "l0.2", "l0.04", "z0.7", "z0.95"],
+         ["mean", "max", "top3", "top5pc"], ["s1", "s5"]]
 
 
 def parse(name):
