@@ -1,0 +1,7 @@
+numpy
+scipy
+pyyaml
+opencv-python-headless
+scikit-learn
+matplotlib
+pytest
