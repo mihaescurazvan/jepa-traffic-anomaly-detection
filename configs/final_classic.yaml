@@ -1,0 +1,96 @@
+# Hand-crafted methods for the single run on the DoTA test split, fixed on 26.12.2026.
+# The test split is run once, for all methods together, at the end. Nothing here changes after it.
+# {split} is dev or test. All choices were made on the development split (327 clips), by auc_onset.
+test_run: pending
+seed: 0
+frames: {short_side: 256, jpeg_quality: 95, only_first_num_frames: true}
+training: normal frames of the training clips without the development split (fit)
+
+methods:
+  flow_prediction:
+    title: Flow prediction, no training
+    command: python classic_scores.py --split {split}
+    scores: scores/classic_{split}/flow_prediction_mean.npz
+    parameters:
+      flow: {method: farneback, pyr_scale: 0.5, levels: 5, winsize: 15, iterations: 3, poly_n: 5, poly_sigma: 1.2}
+      grid: [4, 4]
+      regions_to_frame: mean
+      smoothing: 1
+
+  color_chi2:
+    title: Color histogram change, chi-square, no training
+    command: python classic_scores.py --split {split}
+    scores: scores/classic_{split}/color_chi2_grid_mean.npz
+    parameters:
+      histogram_bins: {hue: 8, saturation: 4, value: 4}
+      distance: chi2
+      deviation_from_recent_frames: false
+      grid: [4, 4]
+      regions_to_frame: mean
+      smoothing: 1
+
+  hof_gmm_regions:
+    title: HOF and GMM, one model per region
+    command: python normality_scores.py --split {split} --only hof_none_gmm_K5 --zones
+    scores: scores/normality_{split}_zones/hof_none_gmm_K5_mean_s1.npz
+    note: the separate models per region are one more trial than the budget of the other methods
+    parameters:
+      descriptor: hof
+      cells: [8, 16]
+      orientations: 9
+      block_normalisation: none
+      model: {type: gmm, components: 5, covariance: diagonal}
+      models: one per region (32)
+      training_frames_per_clip: 10
+      regions_to_frame: mean
+      smoothing: 1
+
+  hog_hof_mbh_knn:
+    title: HOG, residual HOF and MBH, nearest neighbour
+    command: python normality_scores.py --split {split} --only all_none_knn_k1
+    scores: scores/normality_{split}/all_none_knn_k1_mean_s1.npz
+    parameters:
+      descriptor: [hog, hof_res, mbh]
+      cells: [8, 16]
+      orientations: 9
+      block_normalisation: none
+      model: {type: knn, k: 1, distance: euclidean}
+      models: one for all regions
+      training_frames_per_clip: 10
+      training_vectors: 100000
+      regions_to_frame: mean
+      smoothing: 1
+
+  bayesian_surprise:
+    title: Bayesian surprise
+    command: python literature_scores.py --split {split} --method surprise --only raw_z0.7
+    scores: scores/literature_{split}/channels_raw_surprise_z0.7_mean_s5.npz
+    parameters:
+      channels: 14
+      cells: [16, 28]
+      camera_compensation: false
+      decay: 0.7
+      frames_without_score: 6
+      regions_to_frame: mean
+      smoothing: 5
+
+# reported only in the appendix; the published AUC on UCSD Ped1 is not reproduced
+appendix:
+  sparse_combinations:
+    title: Sparse combinations of 3D gradients
+    command: python literature_scores.py --split {split} --method scl --only raw_l0.2
+    scores: scores/literature_{split}/grad3d_raw_scl_l0.2_mean_s1.npz
+    parameters:
+      scales: wide
+      features: 3d
+      static_threshold: 1.0
+      pca: 100
+      subspace_dimension: 10
+      limit: 0.2
+      most_subspaces: 200
+      camera_compensation: false
+      models: one per scale
+      training_frames_per_clip: 10
+      training_vectors: 100000
+      regions_to_frame: mean, with the scale weights 4, 2, 1
+      smoothing: 1
