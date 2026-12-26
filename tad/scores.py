@@ -5,18 +5,30 @@ from pathlib import Path
 
 import numpy as np
 
+ROOT = Path(__file__).resolve().parent.parent
 
-def git_hash():
-    out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
-                         cwd=Path(__file__).parent)
+
+def git_hash(root=ROOT):
+    """Current commit, with -dirty for uncommitted changes. A copy without the repository has only the file .git_hash."""
+    if (root / ".git_hash").exists():
+        return (root / ".git_hash").read_text().strip()
+    try:
+        out = subprocess.run(["git", "describe", "--always", "--dirty", "--exclude=*"], capture_output=True, text=True,
+                             cwd=root)
+    except FileNotFoundError:
+        return "unknown"
     return out.stdout.strip() or "unknown"
+
+
+# read at import: a later change of the files must not change the hash of a running script
+GIT_HASH = git_hash()
 
 
 def save_scores(path, scores, info=None):
     """scores: {clip name: array}; info: how the scores were made (config, checkpoint, seed)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, __info__=json.dumps({"git": git_hash(), **(info or {})}),
+    np.savez_compressed(path, __info__=json.dumps({"git": GIT_HASH, **(info or {})}),
                         **{k: np.asarray(v, np.float32) for k, v in scores.items()})
 
 

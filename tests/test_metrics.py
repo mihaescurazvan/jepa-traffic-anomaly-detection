@@ -5,7 +5,7 @@ from tad.data.dota import Clip, load_split
 from tad.eval.metrics import (Evaluator, WeightedAUC, bootstrap, detection_delay, false_alarm_rate, fill_missing,
                                    interval)
 from tad.eval.position import position_baselines
-from tad.scores import load_scores, save_scores
+from tad.scores import git_hash, load_scores, save_scores
 
 
 def pairwise_auc(s, y):
@@ -71,3 +71,10 @@ def test_scores_round_trip(tmp_path):
     save_scores(tmp_path / "y.npz", {"a_000001": [1, 2]})
     with pytest.raises(ValueError):
         load_scores(tmp_path / "y.npz", clips)
+
+
+def test_git_hash_without_a_repository(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    assert git_hash(tmp_path) == "unknown"
+    (tmp_path / ".git_hash").write_text("abc1234-dirty\n")
+    assert git_hash(tmp_path) == "abc1234-dirty"
