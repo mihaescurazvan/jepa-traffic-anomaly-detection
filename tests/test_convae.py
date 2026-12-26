@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 import torch
 
+from budget_check import is_steady
 from epochs_table import choose_variant
 from normality_scores import pool_regions
 from normality_scores import smooth as classic_smooth
@@ -159,3 +160,10 @@ def test_unclear_differences_go_to_the_simpler_score():
     samples = {v: x + rng.normal(0, 2, 500) for v, x in values.items()}
     # mean_s1 is clearly worse than the best one, mean_s5 is not
     assert choose_variant(values, samples) == ("mean_s5", "max_s5")
+
+
+def test_a_steady_rise_needs_every_third_above_the_previous_one():
+    steps = range(10_000, 100_001, 10_000)
+    assert is_steady({s: 50 + s / 20_000 for s in steps})[0]
+    assert not is_steady({s: 58.0 for s in steps})[0]
+    assert not is_steady({s: 58.0 + (50_000 <= s <= 70_000) for s in steps})[0]  # rises, then falls
