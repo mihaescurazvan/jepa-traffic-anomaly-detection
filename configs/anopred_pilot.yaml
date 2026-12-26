@@ -1,0 +1,4 @@
+# Short run to check the losses, the speed and the scores: a tenth of the budget, as for ConvAE.
+base: anopred.yaml
+steps: 12000
+eval_every: 6000

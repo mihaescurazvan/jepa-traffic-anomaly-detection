@@ -1,0 +1,6 @@
+# All four losses of the paper (Liu et al. 2018, p. 5), with the flow weight of anopred.yaml: 0.01, the official value
+# for UCSD Ped1 only, instead of 2. The variant compared with the published AUC on DoTA.
+# Check fixed before any training: AUC of -PSNR with min-max per clip, on the development clips with objects, at the
+# chosen step, between 64 and 71 (Yao et al. 2020, Tab. 3: 67.5 on the official test split). Outside: look for an error.
+base: anopred.yaml
+w_adversarial: 0.05

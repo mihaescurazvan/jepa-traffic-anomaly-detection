@@ -1,0 +1,20 @@
+# Future frame prediction, with the settings of Liu et al. (2018, p. 5) except the weight of the flow loss, and without
+# the adversarial loss.
+# w_flow: 0.01 is the official value for UCSD Ped1 only (hyper_params.ini of the official code); the authors use 2 on the
+# other three datasets and in the paper. Here 2 failed the overfit test on 100 training windows: after 2,000 steps the
+# error was 130% of the error of the copied frame, against 35% with 0.01. The reason is not confirmed.
+model: anopred
+seed: 0
+size: 256                # whole frame, no crop
+frames: 5                # frames per window: 4 inputs and the predicted one
+frame_steps: [1]
+batch: 4
+lr: 0.0002               # Adam, constant (Xen, 2025, Tab. 2)
+lr_discriminator: 0.00002
+w_intensity: 1
+w_gradient: 1
+w_flow: 0.01
+w_adversarial: 0
+flow_weights: checkpoints/raft_large_C_T_V2-1bb1363a.pth
+steps: 120000            # 480,000 windows, as for ConvAE (20,000 steps of 24)
+eval_every: 12000        # 10 evaluations, as for ConvAE

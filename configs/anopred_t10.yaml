@@ -1,0 +1,4 @@
+# Windows of 10 frames, as for ConvAE (configs/convae.yaml): 9 inputs and the predicted one. Flow weight 0.01, see
+# anopred.yaml.
+base: anopred.yaml
+frames: 10

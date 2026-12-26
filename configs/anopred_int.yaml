@@ -1,0 +1,4 @@
+# Intensity loss only (Liu et al. 2018, Fig. 5, first row).
+base: anopred.yaml
+w_gradient: 0
+w_flow: 0
