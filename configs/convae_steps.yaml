@@ -1,0 +1,3 @@
+# Training windows with 1, 2 and 3 frames from one image to the next (Hasan et al. 2016, p. 4-5).
+base: convae.yaml
+frame_steps: [1, 2, 3]

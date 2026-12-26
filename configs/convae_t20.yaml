@@ -1,0 +1,3 @@
+# Longer windows (Hasan et al. 2016, Fig. 5: 20 frames separate better than 5 or 10).
+base: convae.yaml
+frames: 20

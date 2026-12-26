@@ -3,13 +3,15 @@ import numpy as np
 import pytest
 import torch
 
+from epochs_table import choose_variant
 from normality_scores import pool_regions
 from normality_scores import smooth as classic_smooth
 from tad.config import load_config
 from tad.data.dota import Clip, is_consistent, load_split, split_dev
 from tad.data.windows import FrameBank, chunk_index, sliding_index, training_index
 from tad.models.convae import ConvAE, squared_error
-from tad.reconstruction import VARIANTS, clip_scores, frame_errors, region_means, window_errors
+from tad.eval.metrics import fill_missing
+from tad.reconstruction import VARIANTS, causal_errors, clip_scores, mean_errors, region_means, window_errors
 from train import batch_positions
 
 CLIPS = [Clip("a_000001", 40, 25, 35, "turning", True, "a"), Clip("b_000001", 30, 4, 20, "turning", True, "b"),
@@ -80,29 +82,55 @@ def test_every_frame_gets_the_error_of_its_own_windows(frames):
     errors = np.repeat((bank.frames[index][..., 0, 0].numpy() / 255.)[..., None], 33, -1)
     for pos, use in ((index, None), chunk_index(bank, 10)):
         e = errors if use is None else np.repeat((bank.frames[pos][..., 0, 0].numpy() / 255.)[..., None], 33, -1)
-        scores = clip_scores(bank, frame_errors(pos, e, use), "mean_s1")
+        scores = clip_scores(bank, mean_errors(pos, e, use), "mean_s1")
         for i, c in enumerate(CLIPS):
             assert np.allclose(scores[c.name] * 255, 60 * i + np.arange(c.num_frames))
+    scores = clip_scores(bank, causal_errors(index, errors), "mean_s1")
+    for i, c in enumerate(CLIPS):
+        assert np.isnan(scores[c.name][:9]).all()
+        assert np.allclose(scores[c.name][9:] * 255, 60 * i + np.arange(9, c.num_frames))
 
 
-def test_scores_are_never_missing_or_constant(frames):
+def test_a_later_frame_does_not_change_the_score(frames):
     torch.manual_seed(0)
+    model, t = ConvAE(5), 20
+    bank = FrameBank(CLIPS[:1], frames, 227, normal_only=False, workers=1)
+    bank.frames = torch.randint(0, 256, bank.frames.shape, dtype=torch.uint8)
+    index, _ = sliding_index(bank, 5)
+
+    def scores():
+        e = window_errors(model, bank, index, squared_error)
+        return {**{v: clip_scores(bank, causal_errors(index, e), v)[CLIPS[0].name] for v in VARIANTS},
+                "noncausal": clip_scores(bank, mean_errors(index, e), "mean_s1")[CLIPS[0].name]}
+    before = scores()
+    bank.frames[t + 1] = 255 - bank.frames[t + 1]
+    after = scores()
+    for v in VARIANTS:
+        assert np.array_equal(before[v][:t + 1], after[v][:t + 1], equal_nan=True)
+        assert not np.isclose(before[v][t + 1], after[v][t + 1], rtol=1e-4)
+    assert before["noncausal"][t] != after["noncausal"][t]  # the mean over all windows is not causal
+
+
+def test_frames_without_a_window_take_the_first_valid_score(frames):
     bank = FrameBank(CLIPS[:1], frames, 227, normal_only=False, workers=1)
     index, _ = sliding_index(bank, 5)
-    e = frame_errors(index, window_errors(ConvAE(5), bank, index, squared_error))
+    e = causal_errors(index, window_errors(ConvAE(5), bank, index, squared_error))
     for v in VARIANTS:
         s = clip_scores(bank, e, v)[CLIPS[0].name]
-        assert len(s) == CLIPS[0].num_frames and np.isfinite(s).all() and len(np.unique(s[:10])) > 5
+        assert np.isnan(s[:4]).all() and np.isfinite(s[4:]).all()
+        filled = fill_missing([s])[0]
+        assert (filled[:4] == s[4]).all() and s[4] > 0 and np.array_equal(filled[4:], s[4:])
 
 
 def test_same_pooling_and_smoothing_as_the_classic_methods():
     e = np.random.default_rng(0).random((40, 33))
+    e[:9] = np.nan
     bank = type("Bank", (), {"clips": CLIPS[:1], "lengths": np.array([40]), "offset": np.array([0])})
     e[:, 0] = e[:, 1:].mean(1)
     for v in VARIANTS:
         pool, sm = v.split("_")
         want = classic_smooth(pool_regions(e[:, 1:], pool), int(sm[1:]))
-        assert np.allclose(clip_scores(bank, e, v)[CLIPS[0].name], want)
+        assert np.allclose(clip_scores(bank, e, v)[CLIPS[0].name], want, equal_nan=True)
 
 
 def test_batches_cover_an_epoch_and_depend_only_on_the_step():
@@ -116,7 +144,18 @@ def test_configurations(tmp_path):
     base = load_config("configs/convae.yaml")
     pilot = load_config("configs/convae_pilot.yaml")
     assert {k for k in base if base[k] != pilot[k]} == {"steps", "eval_every"}
+    for name, changed in {"t20": {"frames"}, "steps": {"frame_steps"}, "adam": {"optimizer", "lr"}}.items():
+        cfg = load_config(f"configs/convae_{name}.yaml")
+        assert {k for k in base if base[k] != cfg[k]} == changed
     (tmp_path / "convae.yaml").write_text("lr: 1\n")
     (tmp_path / "typo.yaml").write_text("base: convae.yaml\nlearning_rate: 2\n")
     with pytest.raises(ValueError):
         load_config(tmp_path / "typo.yaml")
+
+
+def test_unclear_differences_go_to_the_simpler_score():
+    rng = np.random.default_rng(0)
+    values = {v: 60.0 for v in VARIANTS} | {"max_s5": 61.0, "mean_s1": 50.0}
+    samples = {v: x + rng.normal(0, 2, 500) for v, x in values.items()}
+    # mean_s1 is clearly worse than the best one, mean_s5 is not
+    assert choose_variant(values, samples) == ("mean_s5", "max_s5")

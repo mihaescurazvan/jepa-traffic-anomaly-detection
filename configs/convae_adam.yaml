@@ -1,0 +1,4 @@
+# Adam with the learning rate of Haresh et al. (2020, p. 5-6) for dashcam videos; AdaGrad barely fits 100 windows.
+base: convae.yaml
+optimizer: adam
+lr: 0.0001

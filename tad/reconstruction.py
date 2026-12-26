@@ -6,7 +6,9 @@ from tad.classic.descriptors import REGIONS
 
 POOLS = ("mean", "max", "top3")
 SMOOTH = {"s1": 1, "s5": 5}
-VARIANTS = [f"{p}_{s}" for p in POOLS for s in SMOOTH]
+VARIANTS = [f"{p}_{s}" for p in POOLS for s in SMOOTH]  # causal
+MAIN = "mean_s1"                                       # chooses the training step
+SECONDARY = ("noncausal", "official")                  # mean over all windows; separate windows of the DoTA code
 
 
 def region_means(error):
@@ -27,8 +29,17 @@ def window_errors(model, bank, index, squared_error, batch=64):
                            for i in range(0, len(index), batch)])
 
 
-def frame_errors(index, errors, use=None):
-    """(frames, 1 + regions): mean over all windows that contain the frame. Every frame must be in one."""
+def causal_errors(index, errors):
+    """(frames, 1 + regions): error of the last frame of the window that ends at the frame.
+
+    NaN for the first frames of a clip, which have no complete window."""
+    out = np.full((index.max() + 1, errors.shape[-1]), np.nan)
+    out[index[:, -1]] = errors[:, -1]
+    return out
+
+
+def mean_errors(index, errors, use=None):
+    """(frames, 1 + regions): mean over all windows that contain the frame. Not causal: they hold later frames."""
     use = np.ones(index.shape, bool) if use is None else use
     n = index.max() + 1
     count = np.bincount(index[use], minlength=n)
@@ -40,9 +51,11 @@ def frame_errors(index, errors, use=None):
 
 
 def smooth(s, n):
-    """Mean of the last n frames; of the frames so far at the start of the clip."""
-    total = np.cumsum(np.r_[np.zeros(n), s])
-    return (total[n:] - total[:-n]) / np.minimum(np.arange(len(s)) + 1, n)
+    """Mean of the last n frames that have a score."""
+    ok = np.isfinite(s)
+    total, count = (np.cumsum(np.r_[np.zeros(n), x]) for x in (np.where(ok, s, 0), ok))
+    count = count[n:] - count[:-n]
+    return np.where(count > 0, (total[n:] - total[:-n]) / np.maximum(count, 1), np.nan)
 
 
 def clip_scores(bank, errors, variant):
