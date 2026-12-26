@@ -5,7 +5,7 @@ import pytest
 from tad.classic.color import color_signals
 from tad.classic.motion import motion_signals
 from tad.classic.regions import over_regions
-from tad.data.frames import load_frames
+from tad.data.frames import folder_clips, load_frames
 
 H, W = 256, 448
 
@@ -94,3 +94,17 @@ def test_any_folder_of_images(tmp_path):
     assert len(load_frames(tmp_path)) == 4 and len(load_frames(tmp_path, 3)) == 3
     with pytest.raises(ValueError):
         load_frames(tmp_path, 5)
+
+
+def test_folder_layouts(tmp_path):
+    f = translation(3)
+    for sub in ("a", "b/images"):
+        (tmp_path / "clips" / sub).mkdir(parents=True)
+        for i, x in enumerate(f):
+            cv2.imwrite(str(tmp_path / "clips" / sub / f"{i:03d}.tif"), x)
+    (tmp_path / "clips" / "notes").mkdir()
+    root, clips = folder_clips(tmp_path / "clips")
+    assert [(c.name, c.num_frames) for c in clips] == [("a", 3), ("b", 3)] and not clips[0].labels.any()
+    assert [c.name for c in folder_clips(tmp_path / "clips" / "a")[1]] == ["a"]  # a single folder of images
+    with pytest.raises(ValueError):
+        folder_clips(tmp_path / "clips" / "notes")

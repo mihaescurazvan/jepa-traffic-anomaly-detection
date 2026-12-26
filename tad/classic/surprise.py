@@ -77,7 +77,9 @@ def surprise(x, rate, decay, sources=None):
             moved = moved.reshape(len(a), -1).astype(float)
             a, b = moved[:, :a.shape[1]], moved[:, a.shape[1]:]
         ok = np.isfinite(now).all(1)
-        a0, b0, v = decay * a[ok], decay * b[ok], now[ok]
+        # never less certain about an empty channel than the Jeffreys prior of a Poisson rate, Gamma(1/2, 0); otherwise
+        # a trace of a colour that was absent gives an unbounded surprise
+        a0, b0, v = np.maximum(decay * a[ok], 0.5), decay * b[ok], now[ok]
         a1, b1 = a0 + v, b0 + 1
         out["bayes"][t, ok] = gamma_kl(a1, b1, a0, b0).sum(1)
         out["shannon"][t, ok] = -(gammaln(a0 + v) - gammaln(a0) - gammaln(v + 1) + a0 * np.log(b0 / b1)

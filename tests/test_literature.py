@@ -107,3 +107,16 @@ def test_a_scene_unlike_the_average_is_not_surprising_by_itself():
     x = np.random.default_rng(0).normal(40, 1, (30, N, 1))
     s = surprise(x, np.full((N, 1), 5.0), 0.95)["bayes"].mean(1)
     assert s[:5].mean() == pytest.approx(s[20:].mean(), rel=0.3)
+
+
+def test_an_empty_channel_of_a_long_video_stays_silent():
+    x = np.zeros((400, N, 2))
+    x[..., 1] = 5
+    s = surprise(x, np.tile([0.0, 5.0], (N, 1)), 0.7)["bayes"]  # colour channels of a gray video
+    assert np.isfinite(s).all() and s[50:].max() < 0.1
+
+
+def test_a_trace_of_an_absent_colour_is_a_small_surprise():
+    x = np.zeros((60, N, 1))
+    x[50:] = 0.01
+    assert surprise(x, np.zeros((N, 1)), 0.7)["bayes"][50, 0] < 0.1

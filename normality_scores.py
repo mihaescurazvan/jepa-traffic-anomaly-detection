@@ -1,4 +1,5 @@
 """Usage: python normality_scores.py [--split dev] [--only hog_l2hys_knn_k1 ...]
+       python normality_scores.py --folder <folder of clips> [--train-folder <folder of normal clips>]
 
 Fits the models of normal driving on HOG, HOF and MBH of the training clips and scores the frames of a split."""
 import argparse
@@ -19,7 +20,7 @@ import yaml  # noqa: E402
 from tad.classic.descriptors import COMBINED, REGIONS, SIZES, describe, l2_hys  # noqa: E402
 from tad.classic.normality import MODELS, score_settings  # noqa: E402
 from tad.data.dota import is_consistent, load_split, split_dev  # noqa: E402
-from tad.data.frames import load_frames  # noqa: E402
+from tad.data.frames import clip_folder, folder_clips, load_frames  # noqa: E402
 from tad.scores import save_scores  # noqa: E402
 
 R = REGIONS[0] * REGIONS[1]
@@ -41,11 +42,11 @@ def describe_clip(job):
 def extract(clips, frames_root, picks, cache, workers):
     """{descriptor: (frames, regions, d)}, frames of all clips one after another; kept on disk."""
     if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
         start = time.time()
-        jobs = [(Path(frames_root) / c.name / "images", c.num_frames, p) for c, p in zip(clips, picks) if len(p)]
+        jobs = [(clip_folder(frames_root, c.name), c.num_frames, p) for c, p in zip(clips, picks) if len(p)]
         with Pool(workers) as pool:
             rows = list(pool.imap(describe_clip, jobs, chunksize=4))
-        cache.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache.with_suffix(".tmp.npz")
         np.savez(tmp, **{k: np.concatenate([r[k] for r in rows]) for k in SIZES})
         tmp.rename(cache)
@@ -143,11 +144,36 @@ def run(job):
     return f"{descriptor} {norm} {model}: {time.time() - start:.0f} s"
 
 
+def add_folder_arguments(ap):
+    ap.add_argument("--folder", default=None, help="score any folder of images, or of one subfolder per clip")
+    ap.add_argument("--train-folder", default=None, help="normal clips; default: the training clips of DoTA")
+
+
+def data(a, paths):
+    """(training clips, their root, name), (clips to score, their root, name)."""
+    if a.folder and a.train_folder:
+        dota = None
+    else:
+        dota = [c for c in load_split(paths["annotations"], "train") if is_consistent(c)]
+    if a.train_folder:
+        root, clips = folder_clips(a.train_folder)
+        train = clips, root, "_".join(Path(a.train_folder).resolve().parts[-2:])
+    else:
+        train = split_dev(dota)[0], paths["frames"], "fit"
+    if a.folder:
+        root, clips = folder_clips(a.folder)
+        return train, (clips, root, "_".join(Path(a.folder).resolve().parts[-2:]))
+    return train, (split_dev(dota)[1] if a.split == "dev" else load_split(paths["annotations"], "val"),
+                   paths["frames"], a.split)
+
+
 def main():
     ap = argparse.ArgumentParser()
+    add_folder_arguments(ap)
     ap.add_argument("--split", choices=["dev", "test"], default="dev")
     ap.add_argument("--only", nargs="*", default=None, help="configurations <descriptor>_<norm>_<model>_<setting>")
-    ap.add_argument("--per-clip", type=int, default=10, help="normal frames per training clip")
+    ap.add_argument("--per-clip", type=int, default=None,
+                    help="normal frames per training clip; default: 10, or about 30,000 frames in total if there are few clips")
     ap.add_argument("--sample", type=int, default=100_000, help="training vectors per model")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--zones", action="store_true", help="a separate model for every region")
@@ -157,15 +183,14 @@ def main():
     ap.add_argument("--out", default=None, help="default: <scores>/normality_<split>")
     a = ap.parse_args()
     paths = yaml.safe_load(Path(a.paths).read_text())
-    root, cache = paths["annotations"], Path(a.cache)
-    fit, dev = split_dev([c for c in load_split(root, "train") if is_consistent(c)])
-    clips = dev if a.split == "dev" else load_split(root, "val")
-    train = extract(fit, paths["frames"], training_picks(fit, a.per_clip, a.seed),
-                    cache / f"fit_{a.per_clip}_{a.seed}.npz", a.workers)
-    target = extract(clips, paths["frames"], [np.arange(1, c.num_frames) for c in clips],
-                     cache / f"{a.split}.npz", a.workers)
+    cache = Path(a.cache)
+    (fit, fit_root, fit_name), (clips, root, name) = data(a, paths)
+    per_clip = a.per_clip or max(10, 30_000 // len(fit))
+    train = extract(fit, fit_root, training_picks(fit, per_clip, a.seed), cache / f"{fit_name}_{per_clip}_{a.seed}.npz",
+                    a.workers)
+    target = extract(clips, root, [np.arange(1, c.num_frames) for c in clips], cache / f"{name}.npz", a.workers)
 
-    out = Path(a.out or Path(paths["scores"]) / f"normality_{a.split}{'_zones' * a.zones}{f'_seed{a.seed}' * (a.seed > 0)}")
+    out = Path(a.out or Path(paths["scores"]) / f"normality_{name}{'_zones' * a.zones}{f'_seed{a.seed}' * (a.seed > 0)}")
     jobs = []
     for d in DESCRIPTORS:
         for norm in NORMS:

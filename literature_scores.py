@@ -1,4 +1,5 @@
 """Usage: python literature_scores.py [--split dev] [--method scl surprise] [--per-cell]
+       python literature_scores.py --folder <folder of clips> [--train-folder <folder of normal clips>]
 
 Sparse combinations (Lu et al., 2013) and Bayesian surprise (Itti and Baldi, 2005), adapted to dashcam videos."""
 import argparse
@@ -7,7 +8,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import Pool
 from pathlib import Path
 
-from normality_scores import smooth, training_picks  # first: it sets one thread per process
+from normality_scores import add_folder_arguments, data, smooth, training_picks  # first: it sets one thread per process
 
 import cv2
 import numpy as np
@@ -16,8 +17,7 @@ import yaml
 from tad.classic.combinations import COUNTS, LENGTH, WEIGHTS, Combinations, align, cube_gradients
 from tad.classic.motion import camera_motion
 from tad.classic.surprise import CELLS, CHANNELS, cell_source, channels, surprise
-from tad.data.dota import is_consistent, load_split, split_dev
-from tad.data.frames import load_frames
+from tad.data.frames import clip_folder, load_frames
 from tad.scores import save_scores
 
 MODES = ["raw", "aligned"]
@@ -114,7 +114,7 @@ def extract(folder, clips, root, picks, runs, workers, pca):
         return
     start = time.time()
     folder.mkdir(parents=True, exist_ok=True)
-    jobs = [(Path(root) / c.name / "images", c.num_frames, p, r, None) for c, p, r in zip(clips, picks, runs)]
+    jobs = [(clip_folder(root, c.name), c.num_frames, p, r, None) for c, p, r in zip(clips, picks, runs)]
     rows = {}
     with Pool(workers, set_pca, (pca,)) as pool:
         for d in pool.imap(clip_features, jobs, chunksize=4):
@@ -128,9 +128,10 @@ def extract(folder, clips, root, picks, runs, workers, pca):
 
 
 def fit_pca(clips, root, picks, workers, path):
-    """PCA to 100 dimensions for every mode and scale, from random cubes of one normal frame per clip."""
+    """PCA to 100 dimensions for every mode and scale, from random cubes of one or more normal frames per clip."""
+    each = max(1, 3000 // len(clips))
     if not path.exists():
-        jobs = [(Path(root) / c.name / "images", c.num_frames, p[:1], [], i * 1000)
+        jobs = [(clip_folder(root, c.name), c.num_frames, p[:each], [], i * 1000)
                 for i, (c, p) in enumerate(zip(clips, picks)) if len(p)]
         with Pool(workers) as pool:
             rows = pool.map(clip_features, jobs, chunksize=4)
@@ -170,7 +171,8 @@ def run_scl(job):
         at = at[np.random.default_rng(seed).permutation(len(at))[:2 * sample]]
         x = unit(cubes[:, cells][at[:, 0], np.searchsorted(cells, at[:, 1])], norm[at[:, 0], at[:, 1]], eps)
         half = min(sample, len(x) // 2) if not per_cell else len(x) * 4 // 5
-        m = Combinations(LIMITS[setting], most=most).fit(x[:half], source[at[:half, 0]], seed)
+        m = Combinations(LIMITS[setting], most=most, min_clips=min(10, max(len(np.unique(source)) // 5, 1))).fit(
+            x[:half], source[at[:half, 0]], seed)
         held_out = m.score(x[half:])  # normal cubes that were not used for learning give the scale of the errors
         info.append((len(m.bases), m.covered, float((held_out < LIMITS[setting]).mean())))
         for i in range(0, len(y_norm), 2000):
@@ -197,7 +199,7 @@ def run_surprise(job):
     same = np.ones(len(x) - 1, bool)
     same[np.cumsum(lengths[lengths > 0])[:-1] - 1] = False
     variance = np.nanmean((x[1:][same] - x[:-1][same]) ** 2, (0, 1), dtype=float) / 2
-    scale = np.nanmean(rate, 0) / variance
+    scale = np.nanmean(rate, 0) / np.maximum(variance, 1e-9)  # zero for the colours of a gray video
     y = np.load(target / f"channels_{mode}.npy", mmap_mode="r")
     sources = np.load(target / "sources.npy", mmap_mode="r") if mode == "aligned" else None
     rows, at = {"bayes": [], "shannon": [], "error": []}, 0
@@ -220,12 +222,14 @@ def run_surprise(job):
 
 def main():
     ap = argparse.ArgumentParser()
+    add_folder_arguments(ap)
     ap.add_argument("--split", choices=["dev", "test"], default="dev")
     ap.add_argument("--method", nargs="+", choices=["scl", "surprise"], default=["scl", "surprise"])
     ap.add_argument("--only", nargs="*", default=None, help="configurations such as raw_l0.2 or aligned_z0.7")
     ap.add_argument("--per-cell", action="store_true", help="separate combinations for every cell, as in the paper")
     ap.add_argument("--most", type=int, default=200, help="maximum number of combinations; 1 is a plain PCA residual")
-    ap.add_argument("--per-clip", type=int, default=10, help="normal frames per training clip")
+    ap.add_argument("--per-clip", type=int, default=None,
+                    help="normal frames per training clip; default: 10, or about 30,000 frames in total if there are few clips")
     ap.add_argument("--sample", type=int, default=100_000, help="training cubes per scale")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workers", type=int, default=8)
@@ -234,28 +238,27 @@ def main():
     ap.add_argument("--out", default=None, help="default: <scores>/literature_<split>")
     a = ap.parse_args()
     paths = yaml.safe_load(Path(a.paths).read_text())
-    root, cache = paths["annotations"], Path(a.cache)
-    fit, dev = split_dev([c for c in load_split(root, "train") if is_consistent(c)])
-    clips = dev if a.split == "dev" else load_split(root, "val")
+    cache = Path(a.cache)
+    (fit, fit_root, fit_name), (clips, root, name) = data(a, paths)
 
-    picks = training_picks(fit, a.per_clip, a.seed, first=LENGTH - 1)
+    picks = training_picks(fit, a.per_clip or max(10, 30_000 // len(fit)), a.seed, first=LENGTH - 1)
     rng, runs = np.random.default_rng(a.seed), []
-    for c in fit:  # 8 consecutive normal frames per clip, for the channels
-        n = min(8, max(c.start - 1, 0))
+    for c in fit:  # 8 consecutive normal frames per clip, or more if there are few clips, for the channels
+        n = min(max(8, 20_000 // len(fit)), max(c.start - 1, 0))
         first = 1 + int(rng.integers(0, max(c.start - n, 1)))
         runs.append(np.arange(first, first + n))
-    pca = fit_pca(fit, paths["frames"], picks, a.workers, cache / f"pca_{a.seed}.npz")
+    pca = fit_pca(fit, fit_root, picks, a.workers, cache / f"pca_{fit_name}_{a.seed}.npz")
     use = [i for i, r in enumerate(runs) if len(r)]
-    train, target = cache / f"fit_{a.seed}", cache / f"{a.split}_{a.seed}"
-    extract(train, [fit[i] for i in use], paths["frames"], [picks[i] for i in use], [runs[i] for i in use], a.workers, pca)
+    train, target = cache / f"{fit_name}_{a.seed}", cache / f"{name}_{a.seed}"
+    extract(train, [fit[i] for i in use], fit_root, [picks[i] for i in use], [runs[i] for i in use], a.workers, pca)
     np.save(train / "runs.npy", np.array([len(runs[i]) for i in use]))
-    extract(target, clips, paths["frames"], [np.arange(LENGTH - 1, c.num_frames) for c in clips],
+    extract(target, clips, root, [np.arange(LENGTH - 1, c.num_frames) for c in clips],
             [np.arange(1, c.num_frames) for c in clips], a.workers, pca)
 
     scores = Path(paths["scores"])
-    controls = scores / f"literature_{a.split}_controls"
+    controls = scores / f"literature_{name}_controls"
     suffix = "_per_cell" * a.per_cell + (f"_most{a.most}" if a.most != 200 else "") + (f"_seed{a.seed}" if a.seed else "")
-    out = Path(a.out or scores / f"literature_{a.split}{suffix}")
+    out = Path(a.out or scores / f"literature_{name}{suffix}")
     source = np.concatenate([np.full(len(picks[i]), i) for i in use])
     wanted = lambda m, s: a.only is None or f"{m}_{s}" in a.only  # noqa: E731
     with ProcessPoolExecutor(min(a.workers, 5), max_tasks_per_child=1) as pool:
