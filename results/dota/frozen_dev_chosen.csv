@@ -1,0 +1,5 @@
+descriptor,model,chosen,auc,auc_minmax,auc_clip,auc_position,auc_onset,onset_low,onset_high,best,best_onset,tied,configurations
+vjepa2,surprise,vjepa2_step2_surprise_tmean_mean_s1,66.52,68.11,69.73,63.58,69.05,64.31,74.1,vjepa2_step2_surprise_tmean_mean_s1,69.05,3,24
+vjepa2,knn,vjepa2_step1_knn_k1_mean_s1,52.02,51.16,50.94,50.19,58.76,53.4,63.45,vjepa2_step1_knn_k1_top3_s1,59.85,5,24
+videomae,surprise,videomae_step1_surprise_tmean_top3_s1,63.02,67.17,68.21,61.22,57.94,53.04,62.31,videomae_step2_surprise_tlast_max_s5,61.14,7,24
+videomae,knn,videomae_step1_knn_k1_mean_s1,49.02,48.12,47.65,47.74,51.37,46.81,56.17,videomae_step1_knn_k5_top3_s1,54.56,14,24
