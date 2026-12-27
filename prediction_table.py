@@ -41,6 +41,7 @@ def main():
     def scores(run, label, v):
         return fill_missing(load_scores(root / run / f"{label}_{v}.npz", dev))
     reference = scores(Path(convae["config"]).stem, f"step{convae['step']:06d}", convae["score"])
+    final = {}  # scores of every run at its chosen step and at the last one, with the main score
     rows, notes, header = [], "", ["score", "step", "epoch", "error on normal frames", *METRICS]
     text = (f"DoTA dev: {len(dev)} clips, {sum(use)} of them with objects and a known category (`minmax_objects`). Causal "
             f"scores: error of frame t, predicted from the frames before it ({MAIN}: mean of the frame, no smoothing; "
@@ -79,6 +80,9 @@ def main():
                   f"({value[variant]:.1f}; the highest is {best}, {value[best]:.1f}). Differences: "
                   f"{'; '.join(differences)}. Last step, {points[-1]['step']}: {MAIN} "
                   f"{main_score[points[-1]['step']]:.1f}.\n")
+        half, last = points[len(points) // 2 - 1]["step"], points[-1]["step"]
+        final[run] = scores(run, f"step{step:06d}", MAIN)
+        final[f"{run}, half"], final[f"{run}, last"] = (scores(run, f"step{s:06d}", MAIN) for s in (half, last))
         notes += "\n| step | error / copy, training clips | error / copy, development clips | development - training |\n"
         notes += "|---:|---:|---:|---:|\n"
         for p in points:
@@ -90,6 +94,17 @@ def main():
             notes += f"| {p['step']} | {' | '.join(cells)} | {r['dev'][0] - r['fit'][0]:+.3f} [{low:.3f}, {high:.3f}] |\n"
         notes += (f"\nMean error per clip on normal frames, {len(log['copy']['fit'])} training clips and "
                   f"{len(log['copy']['dev'])} development clips, divided by the error of the copied frame.\n\n")
+    samples = onset_samples(final, dev, a.bootstrap)
+    value = {k: metrics(s, dev, use)["auc_onset"] for k, s in final.items()}
+
+    def difference(x, y):
+        low, high = interval(samples[x] - samples[y])
+        return f"{value[x] - value[y]:+.2f} [{low:.2f}, {high:.2f}]"
+    notes += f"Differences in `auc_onset` of {MAIN}, paired. Budget: last step minus the middle of the training.\n\n"
+    notes += "".join(f"- {run}: {difference(f'{run}, last', f'{run}, half')}\n" for run in a.runs)
+    if len(a.runs) > 1:
+        notes += "\nBetween configurations, each at its chosen step:\n\n" + "".join(
+            f"- {x} - {y}: {difference(x, y)}\n" for i, x in enumerate(a.runs) for y in a.runs[i + 1:])
     text += f"\nIntervals: 95%, bootstrap over clips, paired between methods (n = {a.bootstrap}).\n\n" + notes.strip() + "\n"
     print(text)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
