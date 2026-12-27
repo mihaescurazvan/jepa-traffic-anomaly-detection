@@ -61,7 +61,7 @@ def main():
     unit = "score (std of normal frames)"
 
     for boundary in ("start", "end"):
-        fig, axes = plt.subplots(2, 3, figsize=(7.2, 4.4), sharex=True, sharey=True)
+        fig, axes = plt.subplots(2, 3, figsize=(7.2, 4.4), sharex=True, sharey="row")
         for ax, k in zip(axes.flat, names):
             s = whole[boundary]["methods"][k]
             draw(ax, whole[boundary]["moments"], [("all clips with their own score at the moment", s["own"]),
@@ -71,7 +71,7 @@ def main():
             ax.set_xlabel(f"seconds from the {boundary} of the anomaly")
         for ax in axes[:, 0]:
             ax.set_ylabel(unit)
-        finish(fig, axes, f"{out}_{boundary}", f"Mean score around the {boundary} of the anomaly, with 95% intervals over clips")
+        finish(fig, axes, f"{out}_{boundary}", f"Mean score around the {boundary} of the anomaly, with 95% intervals over clips (one scale per row)")
 
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.9), sharey=True)
     for ax, boundary in zip(axes, ("start", "end")):
