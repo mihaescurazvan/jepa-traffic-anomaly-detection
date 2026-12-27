@@ -1,0 +1,8 @@
+# Surprise of the frozen V-JEPA 2 ViT-L, with the settings fixed before any result on the development set.
+model: vjepa2
+checkpoint: checkpoints/vjepa2_vitl.pt   # https://dl.fbaipublicfiles.com/vjepa2/vitl.pt
+context: encoder     # weights that encode the context: encoder, as in the training, or target_encoder
+size: 256            # whole frame, no crop
+length: 16           # frames of a window
+n_ctx: 8             # frames seen by the model
+step: 1              # distance between the frames of a window; DoTA has 10 fps, the pre-training 4 fps
