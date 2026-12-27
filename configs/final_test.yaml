@@ -1,0 +1,21 @@
+# Everything that enters the single run on the DoTA test split, fixed on 28.12.2026, before any score on it.
+# The methods and their weights are in the four lists; final_scores.py --list writes them as one table.
+test_run: pending
+lists: [final_classic, final_convae, final_anopred, final_frozen]
+# weights of the last training step, which final_convae.yaml and final_anopred.yaml also report
+also_report_sha256:
+  convae:
+    0: 7ff7bd166daae99c64a449c90ed1178a1e9fc45eebab100da98be5d2bcd88ae9
+    1: db3775466fd321a87d054c39ac353028ba12ca2cf5f04c3bcf7cea44a703da58
+    2: 8d8849124bd2fa8a445c83a274069862f2880c7ff6f5061330846a1e99f7c206
+  future_frame:
+    0: e4197395081fbbc475253d21ae13c2506c4d28c260213e24ff1356487f74a7e1
+    1: 166a825875b073e4414b59ba5567ae5dc021049dfe90adaacec8f56a4483db90
+    2: 4ffcdd0245a165ca8be49a55b5e6be7e2ec43c0eac44ec05ca311bcc71c2fd74
+position_baselines: [random, frame_index, middle, anomaly_frequency]   # computed by the evaluation, without images
+from_training_only: normalisation of the features, models of normal driving, banks of the nearest neighbours (fit);
+  alarm thresholds and the value of a clip without a score (dev); anomaly_frequency (fit and dev)
+main_comparisons:
+  metric: auc_onset
+  method: vjepa2_surprise
+  against: [anomaly_frequency, hof_gmm_regions, future_frame, vjepa2_average]

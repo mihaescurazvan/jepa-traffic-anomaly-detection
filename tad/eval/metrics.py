@@ -4,12 +4,17 @@ import numpy as np
 BINS = 20  # intervals of relative position for the stratified AUC
 
 
-def fill_missing(scores):
-    """Replace NaN with the last valid score, and with the first valid one at the start of the clip."""
+def fill_missing(scores, empty=None):
+    """Replace NaN with the last valid score, and with the first valid one at the start of the clip.
+
+    empty: the value of a clip without any score, which is an error by default."""
     filled = []
     for s in scores:
         s = np.asarray(s, float)
         ok = np.flatnonzero(~np.isnan(s))
+        if len(ok) == 0 and empty is not None:
+            filled.append(np.full(len(s), float(empty)))
+            continue
         if len(ok) == 0:
             raise ValueError("a clip has no valid score")
         last = np.maximum.accumulate(np.where(np.isnan(s), -1, np.arange(len(s))))
@@ -124,6 +129,11 @@ class AveragePrecision:
         if pos.sum() == 0:
             return np.nan
         return 100 * (pos * np.cumsum(pos) / np.maximum(alarms, 1e-12)).sum() / pos.sum()
+
+
+def normal_level(scores, clips):
+    """Median score of the frames before the anomaly, for clips too short for a score. Always from the development split."""
+    return np.median(np.concatenate([s[:c.start] for s, c in zip(scores, clips, strict=True)]))
 
 
 def alarm_threshold(scores, clips, rate=10):

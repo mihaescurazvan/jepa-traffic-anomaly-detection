@@ -38,12 +38,15 @@ def score_clip(job):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", choices=["dev", "test"], default="dev")
+    ap.add_argument("--test-run", action="store_true", help="set by final_scores.py for the single run on the test split")
     ap.add_argument("--clips", type=int, default=None, help="only a fixed random sample of the clips")
     ap.add_argument("--folder", default=None, help="any folder of images, or one subfolder of images per clip")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--paths", default="configs/paths.yaml")
     ap.add_argument("--out", default=None, help="default: <scores>/classic_<split>")
     a = ap.parse_args()
+    if a.split == "test" and not a.test_run:
+        ap.error("the test split is run once, by final_scores.py")
 
     paths = yaml.safe_load(Path(a.paths).read_text())
     if a.folder:

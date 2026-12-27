@@ -12,7 +12,7 @@ import numpy as np
 import yaml
 
 from tad.data.dota import Clip, is_consistent, load_split, sample_clips, split_dev
-from tad.eval.metrics import Alarms, AveragePrecision, Evaluator, alarm_threshold, bootstrap, fill_missing, interval
+from tad.eval.metrics import Alarms, AveragePrecision, Evaluator, alarm_threshold, bootstrap, fill_missing, interval, normal_level
 from tad.eval.position import middle, position_baselines, random_score
 from tad.scores import load_scores
 
@@ -101,9 +101,12 @@ def main():
             # the folder is part of the name if two files have the same one
             path = Path(files[0])
             name = path.stem if path.stem not in methods else f"{path.parent.name}/{path.stem}"
-        methods[name] = [fill_missing(load_scores(f, clips)) for f in files]
-        if not a.labels:
-            thresholds[name] = [alarm_threshold(fill_missing(load_scores(f, dev)), dev) for f in parse(on_dev)[1]]
+        if a.labels:
+            methods[name] = [fill_missing(load_scores(f, clips)) for f in files]
+            continue
+        dev_scores = [fill_missing(load_scores(f, dev)) for f in parse(on_dev)[1]]
+        thresholds[name] = [alarm_threshold(s, dev) for s in dev_scores]
+        methods[name] = [fill_missing(load_scores(f, clips), normal_level(s, dev)) for f, s in zip(files, dev_scores, strict=True)]
     reports = [Report(s, labels, clips, thresholds.get(name)) for name, s in methods.items()]
     groups = [c.name if a.resample == "clip" else c.source for c in clips]
     samples = bootstrap(reports, groups, a.bootstrap)

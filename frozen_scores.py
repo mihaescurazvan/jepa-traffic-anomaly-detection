@@ -65,13 +65,16 @@ def build_bank(model, frames, index, picks, batch, device):
 
 @torch.no_grad()
 def measure(model, frames, index, bank, n_ctx, batch, device):
-    """{name: (windows, later tubelets, 1 + regions)} of the errors; knn: (windows, regions, 5) distances."""
+    """{name: (windows, later tubelets, 1 + regions)} of the errors; knn: (windows, regions, 5) distances.
+
+    Without a bank there are no distances."""
     parts = []
     for i in range(0, len(index), batch):
         x = normalise(frames[torch.as_tensor(index[i:i + batch], device=frames.device)].to(device))
         whole = model.encode_whole(x)
         part = {k: region_means(v) for k, v in model.errors(x, n_ctx, whole).items()}
-        part["knn"] = nearest(region_vectors(whole, x.shape[2] // 2), bank)
+        if bank is not None:
+            part["knn"] = nearest(region_vectors(whole, x.shape[2] // 2), bank)
         parts.append({k: v.float().cpu().numpy() for k, v in part.items()})
     return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
 

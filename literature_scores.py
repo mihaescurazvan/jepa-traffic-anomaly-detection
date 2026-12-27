@@ -223,6 +223,7 @@ def main():
     ap = argparse.ArgumentParser()
     add_folder_arguments(ap)
     ap.add_argument("--split", choices=["dev", "test"], default="dev")
+    ap.add_argument("--test-run", action="store_true", help="set by final_scores.py for the single run on the test split")
     ap.add_argument("--method", nargs="+", choices=["scl", "surprise"], default=["scl", "surprise"])
     ap.add_argument("--only", nargs="*", default=None, help="configurations such as raw_l0.2 or aligned_z0.7")
     ap.add_argument("--per-cell", action="store_true", help="separate combinations for every cell, as in the paper")
@@ -238,6 +239,8 @@ def main():
     ap.add_argument("--paths", default="configs/paths.yaml")
     ap.add_argument("--out", default=None, help="default: <scores>/literature_<split>")
     a = ap.parse_args()
+    if a.split == "test" and not a.test_run:
+        ap.error("the test split is run once, by final_scores.py")
     paths = yaml.safe_load(Path(a.paths).read_text())
     cache = Path(a.cache)
     (fit, fit_root, fit_name), (clips, root, name) = data(a, paths)
@@ -261,7 +264,7 @@ def main():
             [np.arange(1, c.num_frames) for c in clips], a.workers, pca, a.scales, a.features)
 
     scores = Path(paths["scores"])
-    controls = scores / f"literature_{name}_controls{sizes}"
+    controls = Path(a.out) / "controls" if a.out else scores / f"literature_{name}_controls{sizes}"
     suffix = sizes + "_per_cell" * a.per_cell + (f"_most{a.most}" if a.most != 200 else "") + (f"_seed{a.seed}" if a.seed else "")
     out = Path(a.out or scores / f"literature_{name}{suffix}")
     source = np.concatenate([np.full(len(picks[i]), i) for i in use])

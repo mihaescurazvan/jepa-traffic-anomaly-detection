@@ -6,6 +6,7 @@ import argparse
 import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import replace
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -159,7 +160,8 @@ def data(a, paths):
         root, clips = folder_clips(a.train_folder)
         train = clips, root, "_".join(Path(a.train_folder).resolve().parts[-2:])
     else:
-        train = split_dev(dota)[0], paths["frames"], "fit"
+        # the frames from the anomaly on are not read, and need not be on the disk
+        train = [replace(c, num_frames=c.start) for c in split_dev(dota)[0]], paths["frames"], "fit"
     if a.folder:
         root, clips = folder_clips(a.folder)
         return train, (clips, root, "_".join(Path(a.folder).resolve().parts[-2:]))
@@ -171,6 +173,7 @@ def main():
     ap = argparse.ArgumentParser()
     add_folder_arguments(ap)
     ap.add_argument("--split", choices=["dev", "test"], default="dev")
+    ap.add_argument("--test-run", action="store_true", help="set by final_scores.py for the single run on the test split")
     ap.add_argument("--only", nargs="*", default=None, help="configurations <descriptor>_<norm>_<model>_<setting>")
     ap.add_argument("--per-clip", type=int, default=None,
                     help="normal frames per training clip; default: 10, or about 30,000 frames in total if there are few clips")
@@ -182,6 +185,8 @@ def main():
     ap.add_argument("--paths", default="configs/paths.yaml")
     ap.add_argument("--out", default=None, help="default: <scores>/normality_<split>")
     a = ap.parse_args()
+    if a.split == "test" and not a.test_run:
+        ap.error("the test split is run once, by final_scores.py")
     paths = yaml.safe_load(Path(a.paths).read_text())
     cache = Path(a.cache)
     (fit, fit_root, fit_name), (clips, root, name) = data(a, paths)

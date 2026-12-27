@@ -1,0 +1,38 @@
+# Frozen models for the single run on the DoTA test split, fixed on 28.12.2026, before any score on it.
+# The test split is run once, for all methods together, at the end. Nothing here changes after it.
+# The configurations were chosen on the development split (327 clips), by auc_onset, among 24 for each model and method
+# (results/dota/frozen_dev_chosen.csv). The controls have the configuration of the surprise of their model.
+test_run: pending
+score_of: the last frame of the window, so the score is causal; the first frames have none
+clips_shorter_than_the_window: no score; the evaluation gives them the median score of the normal frames of dev
+models:
+  vjepa2:
+    title: V-JEPA 2 ViT-L
+    config: configs/vjepa2.yaml
+    weights: checkpoints/vjepa2_vitl.pt
+    sha256: 2d0b0c17471f5c37f4c15351e1347a1a8b2a05d26813aef5c349282d7dc217ce   # copy without the state of the optimizer
+    published_sha256: 5346856ec9df69487fe72a25bf2632aaa8112df33fb67708e3f7374edc1f7012
+  videomae:
+    title: VideoMAE ViT-L
+    config: configs/videomae.yaml
+    weights: checkpoints/videomae_large.safetensors
+    sha256: 243706355bfd0f9399af7121df22a6d75286d5e03eaf820cad5b6c5570b3efe3
+methods:
+  vjepa2_surprise: {model: vjepa2, method: surprise, step: 2, setting: tmean, score: mean_s1, frames_without_score: 30, role: main}
+  vjepa2_average: {model: vjepa2, method: average, step: 2, setting: tmean, score: mean_s1, frames_without_score: 30, role: control}
+  vjepa2_copy: {model: vjepa2, method: copy, step: 2, setting: tmean, score: mean_s1, frames_without_score: 30, role: control}
+  vjepa2_untrained: {model: vjepa2, method: untrained, step: 2, setting: tmean, score: mean_s1, frames_without_score: 30, role: control, seeds: [0, 1, 2, 3, 4]}
+  vjepa2_knn: {model: vjepa2, method: knn, step: 1, setting: k1, score: mean_s1, frames_without_score: 15, role: main}
+  # declared before the test run, because the longer window keeps the score high after the anomaly
+  # (results/dota/profile_dev.md); no role in the main conclusion
+  vjepa2_surprise_step1: {model: vjepa2, method: surprise, step: 1, setting: tmean, score: mean_s1, frames_without_score: 15, role: secondary}
+  videomae_surprise: {model: videomae, method: surprise, step: 1, setting: tmean, score: top3_s1, frames_without_score: 15, role: main}
+  videomae_average: {model: videomae, method: average, step: 1, setting: tmean, score: top3_s1, frames_without_score: 15, role: control}
+  videomae_copy: {model: videomae, method: copy, step: 1, setting: tmean, score: top3_s1, frames_without_score: 15, role: control}
+  videomae_untrained: {model: videomae, method: untrained, step: 1, setting: tmean, score: top3_s1, frames_without_score: 15, role: control, seeds: [0, 1, 2, 3, 4]}
+  videomae_knn: {model: videomae, method: knn, step: 1, setting: k1, score: mean_s1, frames_without_score: 15, role: main}
+# Vectors of the nearest neighbours: 100,000 regions of normal windows of the training clips without the development
+# split (fit), at most 10 windows per clip. The sha256 is that of the array.
+banks:
+  vjepa2: {step: 1, files: runs/frozen_dev/vjepa2/step1_bank_*.npz, vectors: 100000, sha256: 9f198352b76127b2321596650720859c134a7c559ffc89672ea382ea54d44e31}
+  videomae: {step: 1, files: runs/frozen_dev/videomae/step1_bank_*.npz, vectors: 100000, sha256: b2658342718d971f2dadfb4747dcefbaf74ad6a60ca4ae3f0ce788e60900d5bc}
