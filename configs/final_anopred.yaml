@@ -19,6 +19,8 @@ seeds:                    # the main result
   2: {config: configs/anopred_int_seed2.yaml, weights: runs/anopred_int_seed2/step108000.pt}
 sha256:                   # of the weights
   0: 66d050cec367453311eb18f1afafbfa0859bdbe906dbee08f08cd48fb5b85770
+  1: 271949291f200ad702eef7c879c3c0580678653c27d8361ed84e72e8ff7e9b5a
+  2: 6e363c279f88db686da22bd022685dfe417c66c99f74f6c9baec10e41120a885
 
 # Only to check the implementation against the published AUC of 67.5 (Yao et al. 2020, Tab. 3); not a result of its own.
 literature_check:
