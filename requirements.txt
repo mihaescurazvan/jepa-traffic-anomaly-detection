@@ -7,3 +7,6 @@ matplotlib
 pytest
 torch
 torchvision
+timm
+einops
+safetensors

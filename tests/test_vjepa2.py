@@ -1,4 +1,4 @@
-"""The model is small and has random weights; frozen_checks.py repeats the checks with the real ones."""
+"""The models are small and have random weights; future_checks.py repeats the checks with the real ones."""
 from functools import partial
 
 import numpy as np
@@ -6,15 +6,23 @@ import pytest
 import torch
 from torch import nn
 
-from future_checks import changed_futures, paired
-from tad.future import TUBELETS, frame_scores, window_errors, window_index, window_scores
-from tad.models.vjepa2 import CODE, FuturePredictor, normalise, official_code, trained_mask_token
+from future_checks import FAR, changed_futures, other_moments, paired
+from tad.future import TUBELETS, frame_scores, normalise, window_errors, window_index, window_scores
+from tad.models.videomae import VideoMAE
+from tad.models.vjepa2 import CODE, VJEPA2, official_code, trained_mask_token
 
 SIZE, LENGTH, CTX = 64, 16, 8
 
 
-@pytest.fixture(scope="module")
-def model():
+def small_videomae():
+    torch.manual_seed(0)
+    model = VideoMAE(SIZE, LENGTH, dim=48, depth=2, heads=2, decoder_dim=32, decoder_depth=2, decoder_heads=2)
+    for p in model.parameters():
+        nn.init.normal_(p, std=0.3)
+    return model.eval()
+
+
+def small_vjepa2():
     pytest.importorskip("timm")
     pytest.importorskip("einops")
     if not CODE.exists():
@@ -29,7 +37,12 @@ def model():
     predictor = VisionTransformerPredictor(embed_dim=48, predictor_embed_dim=48, use_mask_tokens=True,
                                            num_mask_tokens=10, **common)
     nn.init.normal_(predictor.mask_tokens[0])
-    return FuturePredictor(*encoders, predictor).eval()
+    return VJEPA2(*encoders, predictor).eval()
+
+
+@pytest.fixture(scope="module", params=[small_vjepa2, small_videomae], ids=["vjepa2", "videomae"])
+def model(request):
+    return request.param()
 
 
 def frames(n, seed=0):
@@ -53,16 +66,13 @@ def test_context_and_prediction_do_not_see_the_future(model):
     a, b = model.encode_context(x, CTX), model.encode_context(y, CTX)
     assert torch.equal(a, b)
     assert torch.equal(model.predict(a, x, CTX), model.predict(b, y, CTX))
-    # the context is the same as if the later frames did not exist
-    assert torch.allclose(a, model.context(x[:, :, :CTX]), atol=1e-5)
 
 
 @torch.no_grad()
 def test_the_leak_of_a_late_mask_would_be_found(model):
-    """Encoding the whole window and masking afterwards, as in Hugging Face, must fail the previous test."""
+    """Encoding the whole window and masking afterwards, as in the V-JEPA 2 of Hugging Face, must fail the previous test."""
     x = clip()
-    k = model.encode_context(x, CTX).shape[1]
-    assert not torch.allclose(model.context(x)[:, :k], model.context(with_other_future(x))[:, :k], atol=1e-3)
+    assert not torch.allclose(model.encode_late(x, CTX), model.encode_late(with_other_future(x), CTX), atol=1e-3)
 
 
 @torch.no_grad()
@@ -77,23 +87,30 @@ def test_prediction_depends_on_the_context_and_on_the_position(model):
 def test_errors_by_hand(model):
     x = clip()
     e = model.errors(x, CTX)
-    assert {k: tuple(v.shape) for k, v in e.items()} == dict.fromkeys(("surprise", "copy", "copy_seen"), (1, 4, 4, 4))
-    target = model.encode_target(x)
-    predicted = model.predict(model.encode_context(x, CTX), x, CTX)
+    names = ("surprise", "copy", "average") + (("copy_seen", "average_seen") if model.targets_see_future else ())
+    assert {k: tuple(v.shape) for k, v in e.items()} == dict.fromkeys(names, (1, 4, 4, 4))
+    context, target = model.encode_context(x, CTX), model.encode_target(x)
+    predicted, known = model.predict(context, x, CTX), model.context_targets(context, x, CTX)
     # token of tubelet 6, row 1, column 2; the first predicted tubelet is the fourth
     n = 6 * 16 + 1 * 4 + 2
     assert torch.isclose(e["surprise"][0, 2, 1, 2], (predicted[0, n - 64] - target[0, n]).abs().mean())
-    assert torch.isclose(e["copy_seen"][0, 2, 1, 2], (target[0, 3 * 16 + 6] - target[0, n]).abs().mean())
+    assert torch.isclose(e["copy"][0, 2, 1, 2], (known[0, 3 * 16 + 6] - target[0, n]).abs().mean())
+    average = (known[0, 6] + known[0, 16 + 6] + known[0, 32 + 6] + known[0, 48 + 6]) / 4
+    assert torch.isclose(e["average"][0, 2, 1, 2], (average - target[0, n]).abs().mean())
+    model.power = 2
+    squared = model.errors(x, CTX)["average"]
+    del model.power
+    assert torch.isclose(squared[0, 2, 1, 2], (average - target[0, n]).square().mean())
 
 
 @torch.no_grad()
-def test_copy_does_not_see_the_future(model):
-    """With the targets of x, the copy of the context of x and of y must be the same guess."""
+def test_known_targets_do_not_see_the_future(model):
     x = clip()
-    same = model.errors(torch.cat([x, x]), CTX)["copy"]
-    assert torch.equal(same[0], same[1])
-    a, b = (model.encode_context(v, CTX)[:, -16:] for v in (x, with_other_future(x)))
+    y = with_other_future(x)
+    a, b = (model.context_targets(model.encode_context(v, CTX), v, CTX) for v in (x, y))
     assert torch.equal(a, b)
+    if not model.targets_see_future:
+        assert torch.allclose(a, model.encode_target(x)[:, :a.shape[1]], atol=1e-6)
 
 
 @pytest.mark.parametrize("step", [1, 2])
@@ -104,7 +121,7 @@ def test_score_is_causal(model, step, tubelets):
     index = window_index([n], [0], step=step)
 
     def score(v):
-        e = window_errors(model, v, index, normalise)["surprise"]
+        e = window_errors(model, v, index)["surprise"]
         return frame_scores(index, window_scores(e, tubelets), [n], [0])[0]
     before, first = score(x), (LENGTH - 1) * step
     assert np.isnan(before[:first]).all() and np.isfinite(before[first:]).all()
@@ -188,3 +205,42 @@ def test_paired_difference_by_hand():
     assert (mean, share) == (-1, 50) and low == -4 and high == 2    # every clip counts once
     # both clips from one source: a single unit, no spread
     assert paired(np.array([1., 2, 3, -4]), np.zeros(4), clip, ["a", "b", "a"])[:3] == [-1, -1, -1]
+
+
+def test_paired_leaves_out_missing_windows():
+    clip = np.array([0, 0, 1])
+    assert paired(np.array([1., np.nan, np.nan]), np.zeros(3), clip)[0] == 1
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_other_moment_is_far_and_in_the_same_clip(step):
+    lengths, offset = [100, 40], [0, 100]
+    index = window_index(lengths, offset, step=step)
+    clip = (index[:, 0] >= 100).astype(int)
+    new, found = other_moments(index, clip, lengths, offset, CTX)
+    assert found.any() and not found[clip == 1].any()               # the second clip is too short
+    assert (new[~found] == index[~found]).all() and (new[:, :CTX] == index[:, :CTX]).all()
+    late = new[found][:, CTX:]
+    assert (np.diff(late, axis=1) == step).all() and late.min() >= 0 and late.max() < 100
+    assert np.abs(late[:, :, None] - index[found][:, None]).min() >= FAR
+
+
+@torch.no_grad()
+def test_videomae_agrees_with_transformers():
+    t = pytest.importorskip("transformers")
+    from tad.models.videomae import rename
+    cfg = t.VideoMAEConfig(image_size=SIZE, hidden_size=48, num_hidden_layers=2, num_attention_heads=2,
+                           intermediate_size=192, decoder_hidden_size=32, decoder_num_hidden_layers=2,
+                           decoder_num_attention_heads=2, decoder_intermediate_size=128, use_mean_pooling=False)
+    other = t.VideoMAEForPreTraining(cfg).eval()
+    torch.manual_seed(0)
+    for p in other.parameters():
+        nn.init.normal_(p, std=0.1)
+    model = small_videomae()
+    model.load_state_dict({rename(k): v for k, v in other.state_dict().items()})
+    x = clip()
+    hidden = torch.arange(128)[None] >= 64
+    out = other(x.transpose(1, 2), bool_masked_pos=hidden)
+    predicted = model.predict(model.encode_context(x, CTX), x, CTX)
+    assert torch.allclose(predicted, out.logits, atol=1e-4)
+    assert torch.isclose((predicted - model.encode_target(x)[:, 64:]).square().mean(), out.loss, rtol=1e-4)

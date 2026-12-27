@@ -1,0 +1,8 @@
+# Prediction error of the frozen VideoMAE ViT-L in pixels, with the protocol of configs/vjepa2.yaml.
+model: videomae
+checkpoint: checkpoints/videomae_large.safetensors   # MCG-NJU/videomae-large on Hugging Face, revision 12da269
+power: 1             # of the error: 1 as for V-JEPA 2, 2 as in the training of VideoMAE
+size: 224            # whole frame, no crop
+length: 16           # frames of a window
+n_ctx: 8             # frames seen by the model
+step: 1              # distance between the frames of a window

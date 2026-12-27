@@ -1,0 +1,2 @@
+base: videomae.yaml
+power: 2             # the loss of the pre-training; reported next to the main error, without a role in the choices
