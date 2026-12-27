@@ -10,14 +10,15 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from tad.data.dota import is_consistent, load_split, split_dev
+from tad.data.dota import is_consistent, load_split, sample_clips, split_dev
 from tad.eval.metrics import Evaluator, fill_missing, interval
 from tad.scores import load_scores
 
 CRITERION = "auc_onset"
 # from the simplest value to the most complex one; a tie goes to the simpler configuration
-ORDER = [["none", "l2hys", "raw", "aligned"],
-         ["diagonal", "full", "q10", "q50", "k1", "k5", "K5", "K64", "nu0.1", "nu0.01", "l0.2", "l0.04", "z0.7", "z0.95"],
+ORDER = [["none", "l2hys", "raw", "aligned", "step1", "step2"],
+         ["diagonal", "full", "q10", "q50", "k1", "k5", "K5", "K64", "nu0.1", "nu0.01", "l0.2", "l0.04", "z0.7", "z0.95",
+          "tmean", "tlast"],
          ["mean", "max", "top3", "top5pc"], ["s1", "s5"]]
 
 
@@ -36,13 +37,14 @@ def evaluate(job):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scores", required=True)
+    ap.add_argument("--clips", type=int, default=None, help="only a fixed random sample of the clips, for a trial")
     ap.add_argument("--bootstrap", type=int, default=500)
     ap.add_argument("--workers", type=int, default=10)
     ap.add_argument("--paths", default="configs/paths.yaml")
     ap.add_argument("--out", default="results/dota/normality_dev")
     a = ap.parse_args()
     root = yaml.safe_load(Path(a.paths).read_text())["annotations"]
-    clips = split_dev([c for c in load_split(root, "train") if is_consistent(c)])[1]
+    clips = sample_clips(split_dev([c for c in load_split(root, "train") if is_consistent(c)])[1], a.clips)
     rng, n = np.random.default_rng(0), len(clips)
     samples = [np.bincount(rng.integers(0, n, n), minlength=n).astype(float) for _ in range(a.bootstrap)]
     with Pool(a.workers) as pool:

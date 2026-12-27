@@ -14,15 +14,15 @@ from tad.models.vjepa2 import CODE, VJEPA2, official_code, trained_mask_token
 SIZE, LENGTH, CTX = 64, 16, 8
 
 
-def small_videomae():
+def small_videomae(size=SIZE):
     torch.manual_seed(0)
-    model = VideoMAE(SIZE, LENGTH, dim=48, depth=2, heads=2, decoder_dim=32, decoder_depth=2, decoder_heads=2)
+    model = VideoMAE(size, LENGTH, dim=48, depth=2, heads=2, decoder_dim=32, decoder_depth=2, decoder_heads=2)
     for p in model.parameters():
         nn.init.normal_(p, std=0.3)
     return model.eval()
 
 
-def small_vjepa2():
+def small_vjepa2(size=SIZE):
     pytest.importorskip("timm")
     pytest.importorskip("einops")
     if not CODE.exists():
@@ -31,7 +31,7 @@ def small_vjepa2():
     from src.models.predictor import VisionTransformerPredictor
     from src.models.vision_transformer import VisionTransformer
     torch.manual_seed(0)
-    common = dict(img_size=(SIZE, SIZE), patch_size=16, num_frames=64, tubelet_size=2, use_rope=True, depth=2,
+    common = dict(img_size=(size, size), patch_size=16, num_frames=64, tubelet_size=2, use_rope=True, depth=2,
                   num_heads=2, norm_layer=partial(nn.LayerNorm, eps=1e-6), init_std=0.2)
     encoders = [VisionTransformer(embed_dim=48, **common) for _ in range(2)]
     predictor = VisionTransformerPredictor(embed_dim=48, predictor_embed_dim=48, use_mask_tokens=True,
@@ -45,8 +45,8 @@ def model(request):
     return request.param()
 
 
-def frames(n, seed=0):
-    return torch.randint(0, 256, (n, 3, SIZE, SIZE), dtype=torch.uint8, generator=torch.Generator().manual_seed(seed))
+def frames(n, seed=0, size=SIZE):
+    return torch.randint(0, 256, (n, 3, size, size), dtype=torch.uint8, generator=torch.Generator().manual_seed(seed))
 
 
 def clip(seed=0):

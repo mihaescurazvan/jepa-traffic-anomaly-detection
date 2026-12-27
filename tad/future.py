@@ -18,10 +18,15 @@ class FutureModel(nn.Module):
     """A frozen model that predicts the tokens of the later frames from those of the first ones.
 
     A model gives encode_context (the later frames are removed before the attention), encode_late (removed after it,
-    only to show the leak), encode_target, context_targets (the targets of the context, without the future) and predict."""
+    only to show the leak), encode_whole (tokens of the whole window), encode_target, context_targets (the targets of
+    the context, without the future), predict and fresh_predictor (the same network with random weights)."""
     patch = 16
     power = 1                   # of the error: 1 or 2
     targets_see_future = False  # the target of a frame also depends on the later frames of the window
+
+    def add_untrained(self, seeds):
+        """Predictors with random weights, a control for the trained one."""
+        self.untrained = nn.ModuleList(self.fresh_predictor(s) for s in seeds).eval().requires_grad_(False)
 
     def split(self, clip, n_ctx):
         """Positions of the context tokens and of the future tokens."""
@@ -35,19 +40,21 @@ class FutureModel(nn.Module):
         return ids[:, :per_t * n_ctx // 2], ids[:, per_t * n_ctx // 2:]
 
     @torch.no_grad()
-    def errors(self, clip, n_ctx):
+    def errors(self, clip, n_ctx, whole=None):
         """clip: (B, 3, T, H, W), normalised. {name: (B, future tubelets, h, w)}, mean error of each token.
 
         surprise: the predictor. copy: the target of the last context tubelet, repeated. average: the mean of the
-        context tubelets at the same position. The _seen variants take them from targets that have seen the future."""
+        context tubelets at the same position. The _seen variants take them from targets that have seen the future.
+        untrained0, ...: predictors with random weights. whole: encode_whole(clip), if it is already known."""
         b, side = len(clip), clip.shape[-1] // self.patch
-        context, target = self.encode_context(clip, n_ctx), self.encode_target(clip)
+        context, target = self.encode_context(clip, n_ctx), self.encode_target(clip, whole)
         k = self.split(clip, n_ctx)[0].shape[1]
         future = target[:, k:]
 
         def repeat(tubelet):
             return tubelet.repeat(1, future.shape[1] // side ** 2, 1)
         guess = {"surprise": self.predict(context, clip, n_ctx)}
+        guess |= {f"untrained{i}": self.predict(context, clip, n_ctx, p) for i, p in enumerate(self._modules.get("untrained", ()))}
         known = {"": self.context_targets(context, clip, n_ctx)}
         if self.targets_see_future:
             known["_seen"] = target[:, :k]

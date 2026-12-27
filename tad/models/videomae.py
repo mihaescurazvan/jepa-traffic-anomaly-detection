@@ -1,5 +1,5 @@
 """Frozen VideoMAE with its decoder: error between the predicted and the real normalised pixels of the later frames."""
-import math
+import copy
 
 import torch
 import torch.nn.functional as F
@@ -87,7 +87,10 @@ class VideoMAE(FutureModel):
     def encode_late(self, clip, n_ctx):
         return self.encode(clip)[:, :self.split(clip, n_ctx)[0].shape[1]]
 
-    def encode_target(self, clip):
+    def encode_whole(self, clip):
+        return self.encode(clip)
+
+    def encode_target(self, clip, whole=None):
         """(B, tokens, 1536): pixels in [0, 1], normalised for each cube and channel as in the training loss."""
         mean, std = (torch.tensor(v, device=clip.device).view(3, 1, 1, 1) for v in (MEAN, STD))
         b, c, t, h, w = clip.shape
@@ -99,8 +102,25 @@ class VideoMAE(FutureModel):
     def context_targets(self, context, clip, n_ctx):
         return self.encode_target(clip[:, :, :n_ctx])
 
-    def predict(self, context, clip, n_ctx):
-        return self.decode(context, *self.split(clip, n_ctx))
+    def predict(self, context, clip, n_ctx, predictor=None):
+        return (predictor or self).decode(context, *self.split(clip, n_ctx))
+
+    def fresh_predictor(self, seed):
+        """A copy without the encoder and with a random decoder: Xavier weights, zero biases, as in masked autoencoders."""
+        parts, self._modules = self._modules, {k: v for k, v in self._modules.items()
+                                               if k not in ("embed", "encoder", "norm", "untrained")}
+        fresh = copy.deepcopy(self).cpu()
+        self._modules = parts
+        torch.manual_seed(seed)
+        for module in fresh.modules():
+            if isinstance(module, nn.Linear):
+                nn.init.xavier_uniform_(module.weight)
+                if module.bias is not None:
+                    nn.init.zeros_(module.bias)
+            elif isinstance(module, nn.LayerNorm):
+                module.reset_parameters()
+        nn.init.normal_(fresh.mask_token, std=0.02)
+        return fresh
 
     @torch.no_grad()
     def tube_error(self, clip, ratio=0.9, seed=0):

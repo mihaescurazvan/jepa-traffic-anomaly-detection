@@ -1,4 +1,5 @@
 """Frozen V-JEPA 2 as a predictor of the future: error between the predicted and the real tokens of the later frames."""
+import copy
 import sys
 from pathlib import Path
 
@@ -34,16 +35,29 @@ class VJEPA2(FutureModel):
     def encode_late(self, clip, n_ctx):
         return self.context(clip)[:, :self.split(clip, n_ctx)[0].shape[1]]
 
-    def encode_target(self, clip):
+    def encode_whole(self, clip):
+        return self.target(clip)
+
+    def encode_target(self, clip, whole=None):
         """Tokens of the whole window, normalised as in the training loss (app/vjepa/train.py)."""
-        z = self.target(clip)
+        z = self.encode_whole(clip) if whole is None else whole
         return F.layer_norm(z, z.shape[-1:])
 
     def context_targets(self, context, clip, n_ctx):
         return F.layer_norm(context, context.shape[-1:])
 
-    def predict(self, context, clip, n_ctx):
-        return self.predictor(context, *([m] for m in self.split(clip, n_ctx)), mask_index=self.mask_token)
+    def predict(self, context, clip, n_ctx, predictor=None):
+        return (predictor or self.predictor)(context, *([m] for m in self.split(clip, n_ctx)), mask_index=self.mask_token)
+
+    def fresh_predictor(self, seed):
+        """The predictor before the training, with the official initialisation; its mask tokens are zero."""
+        fresh = copy.deepcopy(self.predictor).cpu()
+        torch.manual_seed(seed)
+        fresh.apply(fresh._init_weights)
+        fresh._rescale_blocks()
+        for token in fresh.mask_tokens:
+            token.data.zero_()
+        return fresh
 
 
 def trained_mask_token(tokens):
