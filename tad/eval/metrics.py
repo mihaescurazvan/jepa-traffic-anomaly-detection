@@ -106,19 +106,51 @@ def interval(values, level=95):
     return tuple(np.percentile(values, [(100 - level) / 2, (100 + level) / 2]))
 
 
-def false_alarm_rate(scores, clips, threshold):
-    """Share (%) of the frames before the anomaly whose score exceeds the threshold."""
-    before = np.concatenate([np.asarray(s, float)[:c.start] for s, c in zip(scores, clips, strict=True)])
-    before = before[~np.isnan(before)]
-    return 100 * (before > threshold).mean()
+class AveragePrecision:
+    """Average precision (%) of a fixed set of frames for any weights; frames with equal scores enter together.
+
+    A score without information gets the share of positive frames, not 50."""
+
+    def __init__(self, s, y):
+        self.order = np.argsort(-s, kind="stable")
+        ranked = s[self.order]
+        self.starts = np.flatnonzero(np.r_[True, ranked[1:] != ranked[:-1]])
+        self.y = y[self.order].astype(float)
+
+    def __call__(self, w):
+        w = w[self.order]
+        pos = np.add.reduceat(w * self.y, self.starts)
+        alarms = np.cumsum(np.add.reduceat(w, self.starts))
+        if pos.sum() == 0:
+            return np.nan
+        return 100 * (pos * np.cumsum(pos) / np.maximum(alarms, 1e-12)).sum() / pos.sum()
 
 
-def detection_delay(scores, clips, threshold):
-    """Median delay (frames) between the start of the anomaly and the first alarm inside it, and share detected (%)."""
-    delays = []
-    for s, c in zip(scores, clips, strict=True):
-        hits = np.flatnonzero(np.asarray(s, float)[c.start:c.end] > threshold)
-        delays.append(hits[0] if len(hits) else np.nan)
-    delays = np.array(delays, float)
-    found = ~np.isnan(delays)
-    return (float(np.median(delays[found])) if found.any() else np.nan), 100 * found.mean()
+def alarm_threshold(scores, clips, rate=10):
+    """Score exceeded by `rate` % of the frames before the anomaly. Always computed on the development split."""
+    return np.percentile(np.concatenate([s[:c.start] for s, c in zip(scores, clips, strict=True)]), 100 - rate)
+
+
+class Alarms:
+    """Metrics of the alarms, i.e. of the frames with a score above a fixed threshold. `weights` as in Evaluator."""
+
+    def __init__(self, scores, clips, threshold):
+        alarm = [np.asarray(s, float) > threshold for s in scores]
+        self.before = np.array([[a[:c.start].sum(), c.start] for a, c in zip(alarm, clips, strict=True)], float)
+        self.inside = np.array([[a[c.start:c.end].sum(), c.end - c.start] for a, c in zip(alarm, clips)], float)
+        self.alarms = np.array([a.sum() for a in alarm], float)
+        # frames from the start of the anomaly to the first alarm inside it
+        self.delay = np.array([a[c.start:c.end].argmax() if a[c.start:c.end].any() else np.nan
+                               for a, c in zip(alarm, clips)])
+
+    def __call__(self, weights=None):
+        w = np.ones(len(self.alarms)) if weights is None else weights
+        found, (hits, positive), (false, normal) = ~np.isnan(self.delay), w @ self.inside, w @ self.before
+        delays = np.repeat(self.delay[found], w[found].astype(int))
+        return {
+            "recall": 100 * hits / positive,
+            "precision": 100 * hits / (w @ self.alarms) if w @ self.alarms else np.nan,
+            "false_alarms": 100 * false / normal,
+            "delay": float(np.median(delays)) if len(delays) else np.nan,
+            "detected": 100 * w[found].sum() / w.sum(),
+        }
