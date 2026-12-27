@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 import torch
+import yaml
 
 from tad.config import load_config
 from tad.data.color import ColorBank
@@ -12,7 +13,7 @@ from tad.data.windows import sliding_index, training_index
 from tad.eval.metrics import Evaluator
 from tad.models.anopred import (CopyLast, Discriminator, Flow, Generator, discriminator_loss, generator_losses,
                                 gradient_loss, squared_error)
-from tad.reconstruction import VARIANTS, causal_errors, clip_scores, window_errors
+from tad.reconstruction import MAIN, VARIANTS, causal_errors, clip_scores, window_errors
 from train_prediction import Trainer, clip_errors
 
 CLIPS = [Clip("a_000001", 40, 25, 35, "turning", True, "a"), Clip("b_000001", 30, 4, 20, "turning", True, "b"),
@@ -164,3 +165,16 @@ def test_configurations():
         assert cfg["w_flow"] == (0 if name == "int" else 0.01)
         assert {k for k in base if base[k] != cfg[k]} == changed
     assert load_config("configs/anopred_t10.yaml")["frames"] == convae["frames"]
+
+
+def test_the_final_model_differs_between_seeds_only_by_the_seed():
+    final = yaml.safe_load(Path("configs/final_anopred.yaml").read_text())
+    base, check = load_config(final["config"]), final["literature_check"]
+    assert final["score"] == MAIN and final["frames_without_score"] == base["frames"] - 1
+    assert base["w_gradient"] == base["w_flow"] == base["w_adversarial"] == 0  # the reason for its name
+    for step in (final["step"], final["also_report"]["step"], check["step"]):
+        assert step % base["eval_every"] == 0 and step <= base["steps"]
+    for seed, run in final["seeds"].items():
+        assert load_config(run["config"]) == base | {"seed": seed}
+        assert run["weights"] == f"runs/{Path(run['config']).stem}/step{final['step']:06d}.pt"
+    assert load_config(check["config"])["seed"] == check["seed"] and load_config(check["config"])["w_adversarial"] > 0

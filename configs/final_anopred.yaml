@@ -1,0 +1,31 @@
+# Future frame prediction for the single run on the DoTA test split, fixed on 27.12.2026, before the training of seeds 1
+# and 2. The test split is run once, for all methods together, at the end. Nothing here changes
+# after it, nor after the results of the other seeds.
+# The step was chosen on the development split (327 clips), by auc_onset of the score mean_s1 of seed 0, and the score
+# only at that step (results/dota/anopred_epochs.md).
+# Name: the final model has only the intensity loss, without the optical flow, gradient and adversarial losses. It is
+# "future frame prediction after Liu et al. (2018)", not the complete AnoPred, and is called so in the paper.
+test_run: pending
+title: Future frame prediction after Liu et al. (2018)
+config: configs/anopred_int.yaml
+step: 108000
+score: mean_s1            # causal: mean error of frame t, predicted from the 4 frames before it, no smoothing
+frames_without_score: 4   # NaN; the evaluation gives them the first valid score of the clip
+report: mean of the metric over the seeds; the scores of the seeds are not combined
+also_report: {step: 120000}
+seeds:                    # the main result
+  0: {config: configs/anopred_int.yaml, weights: runs/anopred_int/step108000.pt}
+  1: {config: configs/anopred_int_seed1.yaml, weights: runs/anopred_int_seed1/step108000.pt}
+  2: {config: configs/anopred_int_seed2.yaml, weights: runs/anopred_int_seed2/step108000.pt}
+sha256:                   # of the weights
+  0: 66d050cec367453311eb18f1afafbfa0859bdbe906dbee08f08cd48fb5b85770
+
+# Only to check the implementation against the published AUC of 67.5 (Yao et al. 2020, Tab. 3); not a result of its own.
+literature_check:
+  config: configs/anopred_full.yaml
+  seed: 0
+  step: 108000
+  weights: runs/anopred_full/step108000.pt
+  sha256: 4484af70cb4adf4a9b1dd882aeb78422a982751778c9bece3902662406b86785
+  score: psnr             # -PSNR
+  metric: AUC with min-max per clip, on the clips with objects and a known category
