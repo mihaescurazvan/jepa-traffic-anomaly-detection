@@ -9,6 +9,7 @@ REGIONS = (CELLS[0] // 2, CELLS[1] // 2)
 BINS = 9
 SIZES = {"hog": 36, "hof": 36, "hof_res": 36, "mbh": 72}  # 2x2 cells x 9 orientations, twice for MBH
 COMBINED = ("hog", "hof_res", "mbh")
+PIXELS = 6  # side of a region in the reduced frame, for the comparison with raw pixels
 
 
 def gradient(channel):
@@ -79,6 +80,14 @@ def describe(previous, current):
     n = REGIONS[0] * REGIONS[1]
     return {"hog": hog(current), "hof": hof(flow), "mbh": mbh(flow),
             "hof_res": np.full((n, SIZES["hof_res"]), np.nan) if h is None else hof(residual_flow(a, b, h))}
+
+
+def pixels(previous, current):
+    """(regions, 72): 6x6 gray pixels per region of both frames, after a reduction to 24x48."""
+    small = [cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (REGIONS[1] * PIXELS, REGIONS[0] * PIXELS), interpolation=cv2.INTER_AREA)
+             for f in (previous, current)]
+    blocks = np.stack(small).reshape(2, REGIONS[0], PIXELS, REGIONS[1], PIXELS)
+    return blocks.transpose(1, 3, 0, 2, 4).reshape(REGIONS[0] * REGIONS[1], -1).astype(float)
 
 
 def l2_hys(v, eps, clip=0.2):

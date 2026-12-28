@@ -18,7 +18,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
 
-from tad.classic.descriptors import COMBINED, REGIONS, SIZES, describe, l2_hys  # noqa: E402
+from tad.classic.descriptors import COMBINED, REGIONS, SIZES, describe, l2_hys, pixels  # noqa: E402
 from tad.classic.normality import MODELS, score_settings  # noqa: E402
 from tad.data.dota import is_consistent, load_split, split_dev  # noqa: E402
 from tad.data.frames import clip_folder, folder_clips, load_frames  # noqa: E402
@@ -34,22 +34,22 @@ SMOOTH = {"s1": 1, "s5": 5}
 def describe_clip(job):
     """Descriptors of the chosen frames (each with the frame before it)."""
     cv2.setNumThreads(1)
-    folder, num_frames, picks = job
+    folder, num_frames, picks, raw = job
     frames = load_frames(folder, num_frames)
-    d = [describe(frames[t - 1], frames[t]) for t in picks]
-    return {k: np.stack([x[k] for x in d]).astype(np.float32) for k in SIZES}
+    d = [{"pixels": pixels(frames[t - 1], frames[t])} if raw else describe(frames[t - 1], frames[t]) for t in picks]
+    return {k: np.stack([x[k] for x in d]).astype(np.float32) for k in d[0]}
 
 
-def extract(clips, frames_root, picks, cache, workers):
+def extract(clips, frames_root, picks, cache, workers, raw=False):
     """{descriptor: (frames, regions, d)}, frames of all clips one after another; kept on disk."""
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
         start = time.time()
-        jobs = [(clip_folder(frames_root, c.name), c.num_frames, p) for c, p in zip(clips, picks) if len(p)]
+        jobs = [(clip_folder(frames_root, c.name), c.num_frames, p, raw) for c, p in zip(clips, picks) if len(p)]
         with Pool(workers) as pool:
             rows = list(pool.imap(describe_clip, jobs, chunksize=4))
         tmp = cache.with_suffix(".tmp.npz")
-        np.savez(tmp, **{k: np.concatenate([r[k] for r in rows]) for k in SIZES})
+        np.savez(tmp, **{k: np.concatenate([r[k] for r in rows]) for k in rows[0]})
         tmp.rename(cache)
         print(f"{cache.name}: {sum(map(len, picks))} frames in {time.time() - start:.0f} s", flush=True)
     return cache
@@ -180,6 +180,7 @@ def main():
     ap.add_argument("--sample", type=int, default=100_000, help="training vectors per model")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--zones", action="store_true", help="a separate model for every region")
+    ap.add_argument("--pixels", action="store_true", help="kNN on reduced gray frames; added after the test run, so not for the test split")
     ap.add_argument("--workers", type=int, default=5)
     ap.add_argument("--cache", default="runs/descriptors")
     ap.add_argument("--paths", default="configs/paths.yaml")
@@ -187,19 +188,22 @@ def main():
     a = ap.parse_args()
     if a.split == "test" and not a.test_run:
         ap.error("the test split is run once, by final_scores.py")
+    if a.split == "test" and a.pixels:
+        ap.error("the reduced pixels were added after the test run")
     paths = yaml.safe_load(Path(a.paths).read_text())
     cache = Path(a.cache)
     (fit, fit_root, fit_name), (clips, root, name) = data(a, paths)
     per_clip = a.per_clip or max(10, 30_000 // len(fit))
-    train = extract(fit, fit_root, training_picks(fit, per_clip, a.seed), cache / f"{fit_name}_{per_clip}_{a.seed}.npz",
-                    a.workers)
-    target = extract(clips, root, [np.arange(1, c.num_frames) for c in clips], cache / f"{name}.npz", a.workers)
+    raw = "_pixels" * a.pixels
+    train = extract(fit, fit_root, training_picks(fit, per_clip, a.seed), cache / f"{fit_name}_{per_clip}_{a.seed}{raw}.npz",
+                    a.workers, a.pixels)
+    target = extract(clips, root, [np.arange(1, c.num_frames) for c in clips], cache / f"{name}{raw}.npz", a.workers, a.pixels)
 
-    out = Path(a.out or Path(paths["scores"]) / f"normality_{name}{'_zones' * a.zones}{f'_seed{a.seed}' * (a.seed > 0)}")
+    out = Path(a.out or Path(paths["scores"]) / f"{'pixels' if a.pixels else 'normality'}_{name}{'_zones' * a.zones}{f'_seed{a.seed}' * (a.seed > 0)}")
     jobs = []
-    for d in DESCRIPTORS:
+    for d in ["pixels"] if a.pixels else DESCRIPTORS:
         for norm in NORMS:
-            for m, settings in MODELS.items():
+            for m, settings in ({"knn": MODELS["knn"]} if a.pixels else MODELS).items():
                 # finished configurations are skipped, so an interrupted run continues
                 keep = [s for s in settings if (a.only is None or f"{d}_{norm}_{m}_{s}" in a.only)
                         and not (out / f"{d}_{norm}_{m}_{s}_{POOLS[-1]}_{list(SMOOTH)[-1]}.npz").exists()]

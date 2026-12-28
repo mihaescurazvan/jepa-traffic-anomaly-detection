@@ -1,11 +1,15 @@
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 
 from normality_scores import pool_regions, smooth, training_picks
-from tad.classic.descriptors import SIZES, describe, hof, hog, l2_hys, mbh, orientation_histograms
+from tad.classic.descriptors import SIZES, describe, hof, hog, l2_hys, mbh, orientation_histograms, pixels
 from tad.classic.normality import MODELS, score_settings
 from tad.data.dota import Clip
 from tad.eval.metrics import Evaluator
+from tests.conftest import ROOT
 from tests.test_classic import H, W, texture, translation, with_object
 
 
@@ -103,3 +107,16 @@ def test_shared_neighbour_search_matches_the_definition():
     for (setting, s), k in zip(score_settings("knn", ["k1", "k5"], bank, x, chunk=7), (1, 5)):
         assert np.allclose(s, d[:, :k].mean(1))
         assert np.allclose(s, MODELS["knn"][setting]().fit(bank).score(x))
+
+
+def test_reduced_pixels_of_a_region():
+    first, second = np.zeros((H, W, 3), np.uint8), np.full((H, W, 3), 10, np.uint8)
+    second[: H // 4, W // 8: W // 4] = 200  # row 0, column 1 of the 4x8 regions
+    v = pixels(first, second)
+    assert v.shape == (32, 72) and (v[:, :36] == 0).all()
+    assert (v[1, 36:] == 200).all() and (np.delete(v, 1, 0)[:, 36:] == 10).all()
+
+
+def test_reduced_pixels_are_not_for_the_test_split():
+    done = subprocess.run([sys.executable, "normality_scores.py", "--split", "test", "--test-run", "--pixels"], cwd=ROOT, capture_output=True, text=True)
+    assert done.returncode != 0 and "after the test run" in done.stderr

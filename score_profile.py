@@ -14,7 +14,7 @@ import yaml
 
 from evaluate import SUBSETS
 from tad.data.dota import is_consistent, load_split, split_dev
-from tad.eval.metrics import Evaluator, WeightedAUC, fill_missing, interval
+from tad.eval.metrics import Evaluator, WeightedAUC, fill_missing, interval, normal_level
 from tad.eval.position import position_baselines
 from tad.scores import GIT_HASH, load_scores
 
@@ -30,10 +30,15 @@ STEP1 = "V-JEPA 2 surprise, step 1"
 MAIN, CLASSIC = "V-JEPA 2 surprise", "HOF + GMM"
 
 
-def standardise(scores, clips, first=FIRST):
-    """One scale for all clips, from the frames before the anomaly."""
+def scale(scores, clips, first=FIRST):
+    """(mean, standard deviation) of the frames before the anomaly, one scale for all clips."""
     normal = np.concatenate([s[first:c.start] for s, c in zip(scores, clips, strict=True)])
-    return [(s - normal.mean()) / normal.std() for s in scores]
+    return normal.mean(), normal.std()
+
+
+def standardise(scores, clips, first=FIRST):
+    mean, std = scale(scores, clips, first)
+    return [(s - mean) / std for s in scores]
 
 
 def aligned(scores, at, span):
@@ -149,6 +154,14 @@ def null_round(job):
     return out
 
 
+def load_test(clips):
+    """The same methods from the files of the single test run."""
+    names = {CLASSIC: ["hof_gmm_regions"], "ConvAE": [f"convae_seed{i}" for i in range(3)], "Future frame": [f"future_frame_seed{i}" for i in range(3)],
+             MAIN: ["vjepa2_surprise"], "V-JEPA 2 context average": ["vjepa2_average"], "VideoMAE surprise": ["videomae_surprise"],
+             STEP1: ["vjepa2_surprise_step1"]}
+    return {k: [load_scores(f"scores/final_test/{n}.npz", clips) for n in v] for k, v in names.items()}
+
+
 def load_methods(clips):
     """{method: scores of every seed} with the configurations fixed before."""
     paths, classic, convae, future = (yaml.safe_load(Path(f"configs/{n}.yaml").read_text())
@@ -169,9 +182,13 @@ def load_methods(clips):
              "ConvAE": trained(convae), "Future frame": trained(future)} | {k: [load_scores(p, clips)] for k, p in files.items()})
 
 
-def analyse(methods, clips, boot):
-    """Profiles, rise, level after the end and parts of the AUC for one group of clips."""
-    scaled = {k: [standardise(s, clips) for s in seeds] for k, seeds in methods.items()}
+def analyse(methods, clips, boot, scales=None):
+    """Profiles, rise, level after the end and parts of the AUC for one group of clips.
+
+    scales: {method: (mean, standard deviation, normal level) of every seed}, from the development split; by default the
+    clips give their own scale. The level is the score of a clip without any."""
+    scaled = {k: [standardise(s, clips) if scales is None else [(x - v[0]) / v[1] for x in s]
+                  for s, v in zip(seeds, scales[k] if scales else seeds)] for k, seeds in methods.items()}
     n, out = np.array([c.num_frames for c in clips]), {"clips": len(clips), "profile": {}}
     for name, span in SPAN.items():
         at = np.array([getattr(c, name) for c in clips])
@@ -191,10 +208,12 @@ def analyse(methods, clips, boot):
     out["after"] = {k: summary(v, boot) for k, v in level.items()}
     out["parts"] = {}
     for first in (0, FIRST):
-        value, samples = {}, {}
+        value, samples, use = {}, {}, [i for i, c in enumerate(clips) if c.num_frames > first]
+        kept, weights = [clips[i] for i in use], boot[:, use]
         for k, seeds in methods.items():
-            parts = [Parts([fill_missing([x])[0] for x in s], clips, first) for s in seeds]
-            runs = [[p(w) for p in parts] for w in (np.ones(len(clips)), *boot)]
+            level = [v[2] for v in scales[k]] if scales else [None] * len(seeds)
+            parts = [Parts(fill_missing([s[i] for i in use], e), kept, first) for s, e in zip(seeds, level, strict=True)]
+            runs = [[p(w) for p in parts] for w in (np.ones(len(kept)), *weights)]
             table = {g: np.array([np.mean([p[g][0] for p in r]) for r in runs]) for g in runs[0][0]}
             value[k], samples[k] = {g: v[0] for g, v in table.items()}, {g: v[1:] for g, v in table.items()}
             pairs = {g: runs[0][0][g][1] for g in PARTS}
@@ -216,11 +235,11 @@ def table(head, rows):
     return ["| " + " | ".join(head) + " |", "|---|" + "---:|" * (len(head) - 1), *("| " + " | ".join(r) + " |" for r in rows), ""]
 
 
-def report(results, rounds, samples):
+def report(results, rounds, samples, split="dev"):
     whole = results["all"]
-    text = ["# Scores around the anomaly, development split", "",
+    text = [f"# Scores around the anomaly, {'development' if split == 'dev' else split} split", "",
             f"{whole['clips']} clips, 95% intervals from a bootstrap over clips (n = {samples}). Scores in standard deviations of the "
-            f"frames before the anomaly, from frame {FIRST} on; one scale for all clips. The annotations have the start of the "
+            f"frames before the anomaly{'' if split == 'dev' else ' of the development split'}, from frame {FIRST} on; one scale for all clips. The annotations have the start of the "
             "anomaly (inevitable) and its end (objects gone or at rest), not the impact. Seeds: mean of the standardised scores.", ""]
     for subset, r in results.items():
         text += [f"## {subset}: {r['clips']} clips" + ("" if subset == "all" else ", only for information"), ""]
@@ -252,7 +271,7 @@ def report(results, rounds, samples):
             text += table(["method", *columns], [["pairs (%)", *(f"{p['pairs'][g]:.1f}" if g in PARTS else "" for g in columns)]]
                           + [[k, *(cell(v[g]) for g in columns)] for k, v in p["auc"].items()]
                           + [[k, *(cell(v[g], 1, "+") for g in columns)] for k, v in p["difference"].items()])
-        for first, p in r["null"].items():
+        for first, p in r.get("null", {}).items():
             text += [f"### Null test, {'frames from ' + str(first) + ' on' if first else 'all frames'}", "",
                      f"True value; mean and 2.5-97.5 percentiles over {rounds} permutations with the labels of a clip from another source "
                      "video, at the same relative position.", ""]
@@ -272,35 +291,41 @@ def plain(x):
 
 
 def job(args):
-    subset, methods, clips, boot = args
-    return subset, analyse(methods, clips, boot)
+    subset, *rest = args
+    return subset, analyse(*rest)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--split", choices=["dev", "test"], default="dev", help="test: from the saved scores, without the null test")
     p.add_argument("--bootstrap", type=int, default=1000)
     p.add_argument("--rounds", type=int, default=100, help="permutations of the null test")
     p.add_argument("--workers", type=int, default=8)
-    p.add_argument("--out", default="results/dota/profile_dev")
+    p.add_argument("--out", default=None, help="default: results/dota/profile_<split>")
     a = p.parse_args()
     root = yaml.safe_load(Path("configs/paths.yaml").read_text())["annotations"]
     fit, dev = split_dev([c for c in load_split(root, "train") if is_consistent(c)])
-    methods, position = load_methods(dev), {k: [s] for k, s in position_baselines(dev, fit).items()}
+    a.out = a.out or f"results/dota/profile_{a.split}"
+    methods, position, scales = load_methods(dev), {k: [s] for k, s in position_baselines(dev, fit).items()}, None
+    if a.split == "test":
+        scales = {k: [(*scale(s, dev), normal_level(fill_missing(s), dev)) for s in seeds] for k, seeds in methods.items()}
+        dev = load_split(root, "val")  # from here on, the clips of the figure
+        methods = load_test(dev)
     boot = np.random.default_rng(0).multinomial(len(dev), np.full(len(dev), 1 / len(dev)), a.bootstrap).astype(float)
     groups = {k: [i for i, c in enumerate(dev) if f(c)] for k, f in SUBSETS.items()}
 
     def pick(m, keep):
         return {k: [[s[i] for i in keep] for s in seeds] for k, seeds in m.items()}
     with Pool(a.workers) as pool:
-        results = dict(pool.map(job, [(k, pick(methods, v), [dev[i] for i in v], boot[:, v]) for k, v in groups.items()], chunksize=1))
-        for k, keep in groups.items():
+        results = dict(pool.map(job, [(k, pick(methods, v), [dev[i] for i in v], boot[:, v], scales) for k, v in groups.items()], chunksize=1))
+        for k, keep in groups.items() if a.split == "dev" else ():
             results[k]["null"] = {}
             filled = {n: [fill_missing(s) for s in seeds] for n, seeds in pick(position | methods, keep).items()}
             for first in (0, FIRST):
                 runs = pool.map(null_round, [(filled, [dev[i] for i in keep], first, s) for s in (None, *range(a.rounds))])
                 null = {n: np.array([r[n] for r in runs[1:]]) for n in filled}
                 results[k]["null"][first] = {n: {"true": runs[0][n], "null": [[v.mean(), *interval(v)] for v in null[n].T]} for n in filled}
-    text = report(results, a.rounds, a.bootstrap)
+    text = report(results, a.rounds, a.bootstrap, a.split)
     print(text)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out + ".md").write_text(text)

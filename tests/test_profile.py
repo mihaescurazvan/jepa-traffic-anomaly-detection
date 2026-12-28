@@ -1,8 +1,9 @@
 import numpy as np
 import pytest
 
+from clips_figure import pick
 from score_profile import (AFTER, FIRST, SPAN, Parts, after_end, aligned, analyse, average, donors,
-                           moved_labels, null_round, rise, standardise)
+                           moved_labels, null_round, rise, scale, standardise)
 from tad.data.dota import Clip
 from tad.eval.metrics import Evaluator
 
@@ -105,3 +106,22 @@ def test_whole_analysis(clips):
     own = r["profile"]["start"]["methods"]["HOF + GMM"]
     assert own["same"]["clips"].min() == own["same"]["clips"].max() and own["own"]["clips"].max() <= len(clips)
     assert abs(sum(r["parts"][0]["pairs"].values()) - 100) < 1e-9
+
+
+def test_scale_of_another_split_and_a_clip_without_a_score(clips):
+    rng = np.random.default_rng(0)
+    names = ("HOF + GMM", "V-JEPA 2 surprise", "V-JEPA 2 context average", "V-JEPA 2 surprise, step 1")
+    short = Clip("short", 26, 10, 20, "x", True, "s")
+    methods = {k: [[*(rng.normal(5, 2, c.num_frames) + c.labels for c in clips), np.full(26, np.nan)]] for k in names}
+    own = {k: [(*scale(v[0][:-1], clips), 5.0)] for k, v in methods.items()}
+    a = analyse(methods, [*clips, short], weights(len(clips) + 1, 20), own)
+    b = analyse({k: [v[0][:-1]] for k, v in methods.items()}, clips, weights(len(clips), 20))
+    for part in ("start", "end"):
+        x, y = (r["profile"][part]["methods"]["HOF + GMM"]["same"]["mean"] for r in (a, b))
+        np.testing.assert_allclose(x, y)
+    assert abs(a["parts"][FIRST]["auc"]["HOF + GMM"]["all"][0] - b["parts"][FIRST]["auc"]["HOF + GMM"]["all"][0]) < 1e-9
+
+
+def test_clips_of_the_figure_follow_the_rule():
+    auc = np.array([50, np.nan, 90, 10, 70, 30, 80, 20, 60, 40, 100, 0.0])
+    assert [auc[i] for i in pick(auc)] == [90, 50, 10]
