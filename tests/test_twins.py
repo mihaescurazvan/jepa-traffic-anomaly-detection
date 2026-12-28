@@ -8,15 +8,16 @@ import torch
 import torch.nn.functional as F
 
 from frozen_scores import variants
+from tad.config import load_config
 from tad.data.dota import Clip
 from tad.data.windows import training_index
 from tad.future import normalise, window_index
 from tad.models.videomae import pixel_cubes
-from tad.twins import (TARGETS, Trainer, augment, clip_means, encode, make_predictor, mean_targets, measure, predict, rate,
-                       references, score_variants)
+from tad.twins import (TARGETS, Trainer, augment, clip_means, encode, last_constant, make_predictor, mean_targets, measure,
+                       predict, rate, references, score_variants)
 from tests.test_vjepa2 import CTX, LENGTH, SIZE, clip, frames, small_videomae, small_vjepa2, with_other_future
-from train import batch_positions
-from train_twins import few_windows
+from train import batch_positions, save_atomic
+from train_twins import continued_state, few_windows, keep_constant
 
 SHAPE = {"embed_dim": 48, "dim": 48, "depth": 2, "heads": 2}
 CFG = {"size": SIZE, "seed": 0, "lrs": {"high": 1e-3, "low": 1e-4}, "weight_decay": 0.04, "warmup": 0.05,
@@ -149,6 +150,15 @@ def test_schedule_by_hand():
     assert set(r[5:96]) == {1} and r[96] == 0.8 and np.isclose(r[99], 0.2)
 
 
+def test_schedule_of_the_larger_budget():
+    old, new = (load_config(f"configs/twins_vjepa2{x}.yaml") for x in ("", "_double"))
+    a, b = ([rate(s, c["steps"], c["warmup"], c["start_lr"], c["rise"]) for s in range(c["steps"])] for c in (old, new))
+    assert last_constant(old) == 6750 and last_constant(new) == 14250
+    assert a[:7126] == b[:7126] and a[7126] < 1
+    assert a[374] < 1 and set(b[375:14251]) == {1} and b[14251] < 1 and 0 < b[-1] < 0.01
+    assert last_constant(load_config("configs/twins_vjepa2_pilot.yaml")) == 600
+
+
 def steps(trainer, backbone, first, last, total=6):
     x = frames(40)
     index = window_index([40], [0], LENGTH)
@@ -168,6 +178,52 @@ def test_a_resumed_training_gives_the_same_weights(backbone):
     steps(second, backbone, 2, 4)
     assert all(same(whole.predictors[k], second.predictors[k]) for k in whole.predictors)
     assert not same(whole.predictors["latent_high"], first.predictors["latent_high"])
+
+
+def test_a_larger_budget_continues_the_kept_state(backbone, tmp_path):
+    """As one run with the same learning rates, also after the first run has replaced its files."""
+    old = CFG | {"steps": 10, "warmup": 0.2, "eval_every": 4, "rise": None, "continues": None, "keep": True}
+    new = old | {"steps": 20, "rise": 2, "continues": "first", "keep": False}
+    keep = last_constant(old)
+    assert keep == 8
+    whole, first, second = Trainer(new, "cpu", **SHAPE), Trainer(old, "cpu", **SHAPE), Trainer(new, "cpu", **SHAPE)
+    a, b = tmp_path / "first", tmp_path / "second"
+    a.mkdir()
+    b.mkdir()
+
+    def save(trainer, step):
+        log = {"config": old, "git": "x", "points": [{"step": s} for s in range(4, step + 1, 4)]}
+        save_atomic(a / "last.pt", lambda p: torch.save({**trainer.state(), "step": step, "git": "x", "log": log}, p))
+        for k, m in trainer.predictors.items():
+            save_atomic(a / f"best_{k}.pt", lambda p: torch.save({"model": m.state_dict(), "step": step}, p))
+    steps(first, backbone, 0, keep, 10)
+    save(first, keep)
+    keep_constant(a, first.predictors)
+    steps(first, backbone, keep, 10, 10)
+    save(first, 10)
+    keep_constant(a, first.predictors)                                # a second call changes nothing
+
+    state = continued_state(new, b, "cpu")
+    assert state["step"] == keep and state["log"]["config"] == new and state["log"]["points"][-1]["step"] == keep
+    assert torch.load(b / "best_pixel_low.pt", weights_only=True)["step"] == keep
+    assert torch.load(a / "best_pixel_low.pt", weights_only=True)["step"] == 10
+    second.load(state)
+    end, expected = steps(second, backbone, keep, 20, 20), steps(whole, backbone, 0, 20, 20)
+    assert end == expected
+    assert all(same(whole.predictors[k], second.predictors[k]) for k in whole.predictors)
+    assert not any(same(first.predictors[k], second.predictors[k]) for k in whole.predictors)
+    with pytest.raises(ValueError, match="learning rate"):
+        continued_state(new | {"rise": None}, b, "cpu")
+    with pytest.raises(ValueError, match="batch"):
+        continued_state(new | {"batch": 8}, b, "cpu")
+
+
+def test_only_the_chosen_predictors_are_trained(backbone):
+    names = ["latent_high", "pixel_low"]
+    both, some = Trainer(CFG, "cpu", **SHAPE), Trainer(CFG | {"predictors": names}, "cpu", **SHAPE)
+    steps(both, backbone, 0, 2)
+    assert list(steps(some, backbone, 0, 2)) == names
+    assert all(same(both.predictors[k], some.predictors[k]) for k in names)
 
 
 def test_every_predictor_is_trained_alone(backbone):

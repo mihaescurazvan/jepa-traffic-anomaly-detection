@@ -1,9 +1,11 @@
 """Usage: python train_twins.py --config configs/twins_vjepa2.yaml [--resume] [--overfit 8] [--speed 200]
 
 Trains the latent and the pixel twin on a frozen encoder, on normal frames, both learning rates in the same run, and
-scores the development clips at regular steps."""
+scores the development clips at regular steps. A configuration with `continues` starts from the state that another run
+kept at its last evaluation with a constant learning rate, so that a larger budget repeats no step."""
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -21,8 +23,8 @@ from tad.future import normalise, window_index
 from tad.models.frozen import load_frozen
 from tad.reconstruction import MAIN
 from tad.scores import GIT_HASH
-from tad.twins import (TARGETS, Trainer, augment, clip_means, encode, half, make_predictor, mean_targets, measure,
-                       predict, references, score_variants)
+from tad.twins import (TARGETS, Trainer, augment, clip_means, encode, half, last_constant, make_predictor, mean_targets,
+                       measure, predict, rate, references, score_variants)
 from train import batch_positions, pick_device, save_atomic
 
 UNTRAINED = range(5)
@@ -187,6 +189,41 @@ def train_step(trainer, backbone, bank, index, cfg, step, device):
     return losses, middle - start, wait(device) - middle
 
 
+def link(source, target):
+    """A second name for a file, without a copy. The runs replace their files, so the kept one does not change."""
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    os.link(source, tmp)
+    os.replace(tmp, target)
+
+
+def keep_constant(run, names):
+    """Keeps last.pt, with the optimisers, and the best weights so far. constant.pt comes last: it marks the end."""
+    if not (run / "constant.pt").exists():
+        for k in names:
+            link(run / f"best_{k}.pt", run / f"constant_best_{k}.pt")
+        link(run / "last.pt", run / "constant.pt")
+
+
+def continued_state(cfg, run, device):
+    """The kept state of the run in `continues`; its best weights become those of this run."""
+    source = run.parent / cfg["continues"]
+    state = torch.load(source / "constant.pt", map_location=device, weights_only=True)
+    old, free = state["log"]["config"], ("steps", "rise", "continues", "keep")
+    changed = [k for k in cfg if k not in free and cfg[k] != old[k]]
+    if changed:
+        raise ValueError(f"{changed} differ from {source}")
+    for step in range(state["step"]):
+        a, b = (rate(step, c["steps"], c["warmup"], c["start_lr"], c["rise"]) for c in (old, cfg))
+        if a != b:
+            raise ValueError(f"the learning rate of step {step} is not that of {source}")
+    for k in state["predictors"]:
+        link(source / f"constant_best_{k}.pt", run / f"best_{k}.pt")
+    state["log"] |= {"config": cfg, "git": GIT_HASH,
+                     "continued": {"run": source.name, "step": state["step"], "git": state["git"]}}
+    return state
+
+
 def memory(device):
     return f"{torch.cuda.max_memory_allocated() / 1e9:.1f} GB" if device == "cuda" else "not measured"
 
@@ -250,8 +287,10 @@ def main():
 
     first = 0
     log = {"config": cfg, "git": GIT_HASH, "windows": len(index), "train": [], "points": []}
-    if a.resume and (run / "last.pt").exists():
-        state = torch.load(run / "last.pt", map_location=device, weights_only=True)
+    resumed = a.resume and (run / "last.pt").exists()
+    if resumed or cfg["continues"]:
+        state = (torch.load(run / "last.pt", map_location=device, weights_only=True) if resumed
+                 else continued_state(cfg, run, device))
         if state["log"]["config"] != cfg:
             raise ValueError(f"{run}/last.pt was trained with another configuration")
         first, log = state["step"], state["log"]
@@ -259,6 +298,9 @@ def main():
             print("already finished")
             return
         trainer.load(state)
+        del state
+        if cfg["keep"] and first == last_constant(cfg):   # the job may have stopped before the files were kept
+            keep_constant(run, trainer.predictors)
         print(f"continues from step {first}", flush=True)
     else:
         begin = wait(device)
@@ -298,6 +340,8 @@ def main():
                 del state["optimizers"]
             save_atomic(run / "last.pt", lambda p: torch.save({**state, "step": done, "git": GIT_HASH, "log": log}, p))
             save_atomic(run / "log.json", lambda p: p.write_text(json.dumps(log)))
+            if cfg["keep"] and done == last_constant(cfg):
+                keep_constant(run, trainer.predictors)
             show(rows, log["controls"], f"step {done}, evaluated in {log['points'][-1]['seconds']:.0f} s")
     check_causal(backbone, trainer.predictors, dev, cfg, device)
     print(f"DONE in {(time.time() - start) / 60:.1f} min, memory {memory(device)}", flush=True)

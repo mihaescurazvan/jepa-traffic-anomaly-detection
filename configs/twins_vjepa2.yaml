@@ -18,3 +18,7 @@ warmup: 0.05             # share of the steps with a rising rate and, at the end
 weight_decay: 0.04       # p. 37
 flip: 0.5
 light: 0.1               # brightness and contrast, at most +-10% (ours)
+rise: null               # steps with a rising rate, if not the share above
+predictors: null         # only these, for example [latent_high, pixel_low]; all if empty
+keep: true               # keep the full state of the last evaluation with a constant rate, for a larger budget
+continues: null          # run whose kept state is the start

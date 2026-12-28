@@ -1,0 +1,6 @@
+# Twice the budget, continued from step 6,750 of twins_vjepa2: the rate rises over the same 375 steps.
+base: twins_vjepa2.yaml
+steps: 15000
+rise: 375
+continues: twins_vjepa2
+keep: false

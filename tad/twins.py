@@ -105,12 +105,21 @@ def augment(frames, rng, flip, light):
     return (((x - mean) * draw(1 - light, 1 + light) + mean) * draw(1 - light, 1 + light)).clamp(0, 255)
 
 
-def rate(step, steps, warmup, start):
-    """Share of the maximum learning rate at a step from 0 on: linear rise, constant, linear fall to 0."""
+def rate(step, steps, warmup, start, rise=None):
+    """Share of the maximum learning rate at a step from 0 on: linear rise, constant, linear fall to 0.
+
+    The rise and the fall take the share `warmup` of the steps; `rise` is another number of steps for the rise."""
     n = max(round(warmup * steps), 1)
-    if step < n:
-        return start + (1 - start) * step / n
+    rise = rise or n
+    if step < rise:
+        return start + (1 - start) * step / rise
     return min(1, (steps - step) / n)
+
+
+def last_constant(cfg):
+    """Step of the last evaluation before the learning rate falls."""
+    fall = max(round(cfg["warmup"] * cfg["steps"]), 1)
+    return (cfg["steps"] - fall) // cfg["eval_every"] * cfg["eval_every"]
 
 
 class Trainer:
@@ -118,8 +127,9 @@ class Trainer:
 
     def __init__(self, cfg, device, **shape):
         self.cfg, self.device = cfg, device
-        self.predictors = {f"{t}_{k}": make_predictor(t, cfg["size"], cfg["seed"], **shape).to(device)
-                           for t in TARGETS for k in cfg["lrs"]}
+        names = [f"{t}_{k}" for t in TARGETS for k in cfg["lrs"]]
+        names = [k for k in names if k in (cfg.get("predictors") or names)]
+        self.predictors = {k: make_predictor(k.split("_")[0], cfg["size"], cfg["seed"], **shape).to(device) for k in names}
         self.optimizers = {k: self.optimizer(p) for k, p in self.predictors.items()}
         self.stopped = {}   # name -> step at which the loss was not finite
 
@@ -139,7 +149,8 @@ class Trainer:
                 continue
             target, setting = name.split("_")
             for group in self.optimizers[name].param_groups:
-                group["lr"] = self.cfg["lrs"][setting] * rate(step, steps, self.cfg["warmup"], self.cfg["start_lr"])
+                group["lr"] = self.cfg["lrs"][setting] * rate(step, steps, self.cfg["warmup"], self.cfg["start_lr"],
+                                                               self.cfg.get("rise"))
             with half(self.device):
                 guess = predict(model, context, ids)
             loss = (guess - future[target]).abs().mean()
