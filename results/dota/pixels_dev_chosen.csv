@@ -1,0 +1,2 @@
+descriptor,model,chosen,auc,auc_minmax,auc_clip,auc_position,auc_onset,onset_low,onset_high,best,best_onset,tied,configurations
+pixels,knn,pixels_none_knn_k1_mean_s1,54.35,61.35,64.69,53.32,55.57,49.66,60.56,pixels_none_knn_k1_top3_s5,56.4,22,24

@@ -48,7 +48,7 @@ def main():
 
     plt.rcParams.update({"font.size": 8, "axes.spines.top": False, "axes.spines.right": False, "axes.spines.left": False,
                          "axes.edgecolor": MUTED, "axes.labelcolor": MUTED})
-    fig, axes = plt.subplots(len(SHOWN) + 1, 3, figsize=(10, 6.4), sharey="row", gridspec_kw={"height_ratios": [1.1] + [1] * len(SHOWN)})
+    fig, axes = plt.subplots(len(SHOWN) + 1, 3, figsize=(10, 6), sharey="row", gridspec_kw={"height_ratios": [0.75] + [1] * len(SHOWN)})
     for j, (i, q) in enumerate(zip(chosen, QUANTILES)):
         c = clips[i]
         times = [c.start // 2, c.start, (c.start + c.end) // 2]
@@ -66,7 +66,7 @@ def main():
             ax.set_axisbelow(True)
             ax.tick_params(colors=MUTED, length=0)
             if j == 0:
-                ax.set_ylabel(k.replace("V-JEPA 2 ", "V-JEPA 2\n"), rotation=0, ha="right", va="center")
+                ax.set_ylabel(k.replace("V-JEPA 2 ", "V-JEPA 2\n"), rotation=0, ha="right", va="center", labelpad=14)
         axes[-1, j].set_xlabel("seconds from the start of the clip")
     fig.text(0.01, 0.995, "Scores over time (std of the normal development frames); shaded: labelled anomaly", va="top", fontsize=9, color=INK)
     fig.tight_layout(rect=(0, 0, 1, 0.97))
