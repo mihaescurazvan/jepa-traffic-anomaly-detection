@@ -1,0 +1,5 @@
+# The same twins on the frozen VideoMAE ViT-L, the control for the encoder.
+base: twins_vjepa2.yaml
+model: videomae
+checkpoint: checkpoints/videomae_large.safetensors
+size: 224

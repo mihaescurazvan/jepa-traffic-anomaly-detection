@@ -28,6 +28,16 @@ def sinusoid(n, dim):
     return torch.where(torch.arange(dim) % 2 == 0, angle.sin(), angle.cos()).float()[None]
 
 
+def pixel_cubes(clip, patch=16):
+    """(B, tokens, 2 * patch^2 * 3): pixels in [0, 1], normalised for each cube and channel as in the training loss."""
+    mean, std = (torch.tensor(v, device=clip.device).view(3, 1, 1, 1) for v in (MEAN, STD))
+    b, c, t, h, w = clip.shape
+    x = (clip * std + mean).view(b, c, t // 2, 2, h // patch, patch, w // patch, patch)
+    x = x.permute(0, 2, 4, 6, 3, 5, 7, 1).flatten(4, 6).flatten(1, 3)  # (B, tokens, pixels of the cube, channels)
+    x = (x - x.mean(-2, keepdim=True)) / (x.var(-2, keepdim=True).sqrt() + 1e-6)
+    return x.flatten(2)
+
+
 class Block(nn.Module):
     def __init__(self, dim, heads, hidden):
         super().__init__()
@@ -91,13 +101,7 @@ class VideoMAE(FutureModel):
         return self.encode(clip)
 
     def encode_target(self, clip, whole=None):
-        """(B, tokens, 1536): pixels in [0, 1], normalised for each cube and channel as in the training loss."""
-        mean, std = (torch.tensor(v, device=clip.device).view(3, 1, 1, 1) for v in (MEAN, STD))
-        b, c, t, h, w = clip.shape
-        x = (clip * std + mean).view(b, c, t // 2, 2, h // self.patch, self.patch, w // self.patch, self.patch)
-        x = x.permute(0, 2, 4, 6, 3, 5, 7, 1).flatten(4, 6).flatten(1, 3)  # (B, tokens, pixels of the cube, channels)
-        x = (x - x.mean(-2, keepdim=True)) / (x.var(-2, keepdim=True).sqrt() + 1e-6)
-        return x.flatten(2)
+        return pixel_cubes(clip, self.patch)
 
     def context_targets(self, context, clip, n_ctx):
         return self.encode_target(clip[:, :, :n_ctx])

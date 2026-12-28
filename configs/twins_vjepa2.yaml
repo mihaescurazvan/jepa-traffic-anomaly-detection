@@ -1,0 +1,20 @@
+# Latent and pixel twins on the frozen V-JEPA 2 ViT-L. The protocol was fixed on 28.12.2026, before any training.
+model: vjepa2
+checkpoint: checkpoints/vjepa2_vitl.pt
+context: encoder         # weights that encode the context, as in configs/vjepa2.yaml
+size: 256                # whole frame, no crop
+length: 16               # frames of a window
+n_ctx: 8                 # frames seen by the model
+step: 1                  # distance between the frames of a window
+seed: 0
+batch: 64
+steps: 7500              # 480,000 windows, as for ConvAE and the future frame prediction
+eval_every: 750          # 10 evaluations
+lrs:                     # AdamW, both for each twin
+  high: 0.000425         # V-JEPA 2-AC (Assran et al. 2025, p. 37), batch 256
+  low: 0.00010625        # the same, scaled to batch 64
+start_lr: 0.17647        # share of the maximum at the first step: 0.000075 / 0.000425 (p. 37)
+warmup: 0.05             # share of the steps with a rising rate and, at the end, with a falling one (p. 37)
+weight_decay: 0.04       # p. 37
+flip: 0.5
+light: 0.1               # brightness and contrast, at most +-10% (ours)

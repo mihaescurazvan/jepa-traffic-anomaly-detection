@@ -1,0 +1,4 @@
+# A tenth of the budget: speed, memory, disk space and the first error curves. It chooses nothing.
+base: twins_vjepa2.yaml
+steps: 750
+eval_every: 150
