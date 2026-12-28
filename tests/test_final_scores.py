@@ -8,11 +8,12 @@ import pytest
 import yaml
 
 import final_scores as final
-from final_scores import allow_test, compare, final_methods, score_frozen, verify_frames, verify_weights
+from final_scores import allow_test, compare, final_methods, score_frozen, verify_frames, verify_weights, write_check
 from frozen_scores import measure, variants
 from tad.data.dota import Clip
 from tad.eval.metrics import fill_missing, normal_level
 from tad.future import window_index
+from tad.scores import save_scores
 from tests.conftest import ROOT
 from tests.test_frozen import bank_of, frames, model  # noqa: F401
 
@@ -134,3 +135,21 @@ def test_value_of_a_clip_without_a_score_comes_from_dev():
     np.testing.assert_array_equal(np.concatenate(filled), [1, 1, 1, 4, 4, 5])
     with pytest.raises(ValueError):
         fill_missing([[np.nan] * 3])
+
+
+def test_check_of_a_group_fails_for_missing_or_other_scores(tmp_path):
+    rng = np.random.default_rng(0)
+    dev = [Clip(f"c{i}", 60, 30, 50, "", False, f"c{i}") for i in range(4)]
+    saved = {c.name: rng.normal(size=60) for c in dev}
+    save_scores(tmp_path / "saved.npz", saved)
+    group, new = {n: {"dev": tmp_path / "saved.npz"} for n in ("a", "b")}, tmp_path / "new"
+
+    def passes():
+        return write_check(group, dev, new, tmp_path / "check.md")
+    assert not passes()
+    save_scores(new / "a.npz", saved)
+    assert not passes() and "not computed" in (tmp_path / "check.md").read_text()
+    save_scores(new / "b.npz", {k: v + 0.1 for k, v in saved.items()})
+    assert not passes() and "NO" in (tmp_path / "check.md").read_text()
+    save_scores(new / "b.npz", saved)
+    assert passes()

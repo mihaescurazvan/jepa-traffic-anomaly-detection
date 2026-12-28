@@ -1,5 +1,5 @@
 """Usage: python final_scores.py --only convae future_frame vjepa2 videomae motion descriptors literature [--split dev]
-       python final_scores.py --check     compares scores/final_dev with the scores the methods were chosen on
+       python final_scores.py --check [--only convae]     compares scores/final_dev with the scores the methods were chosen on
        python final_scores.py --list      writes the table of the methods
 
 Scores of all final methods with fixed weights, one file per method and seed in scores/final_<split>. The test split is
@@ -303,7 +303,10 @@ def main():
     else:
         clips = sample_clips(split_dev([c for c in load_split(paths["annotations"], "train") if is_consistent(c)])[1], a.clips)
     if a.check:
-        sys.exit(0 if write_check(methods, clips, out, "results/dota/final_check.md") else 1)
+        # an error if a score file of the groups is missing or not reproduced: the test jobs depend on it
+        asked = {n: m for g in methods_of.values() for n, m in g.items()} or methods
+        name = "_".join(["final_check", *a.only])
+        sys.exit(0 if write_check(asked, clips, out, f"results/dota/{name}.md") else 1)
     if not a.only:
         p.error("--only, --check or --list")
     if a.clips and set(a.only) & set(GROUPS):
