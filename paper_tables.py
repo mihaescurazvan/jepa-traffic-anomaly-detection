@@ -75,7 +75,7 @@ def main():
         *([f"Surprise of V-JEPA 2 $-$ {NAMES[b][0].lower() + NAMES[b][1:] if b in ('anomaly_frequency', 'future frame, 3 seeds') else NAMES[b]}",
            *(cell(s["diff"][f"{MAIN} - {b}"]["auc_onset"], "+") for s in (ego, other))] for b in AGAINST)]))
     alarms = ("ap", "recall", "false_alarms", "delay")
-    write("alarms", tabular("lcccc", ["Method", "Average precision", "Recall", "False alarm rate", "Delay (frames)"], grouped(whole["rows"], alarms)))
+    write("alarms", tabular("lcccc", ["Method", "Average precision", "Recall", "False alarm rate", "Delay (frames)"], grouped(common["rows"], alarms)))
     parts = profile["results"]["all"]["parts"]["0"]
     titles = {"HOF + GMM": "HOF, Gaussian mixture", "V-JEPA 2 surprise, step 1": "V-JEPA 2, surprise, step 1", "V-JEPA 2 surprise": "V-JEPA 2, surprise"}
     write("parts", tabular("lcccc", ["Method", "Before the anomaly", "0--1.5 s after", "1.6--3.0 s after", "Later"], [
