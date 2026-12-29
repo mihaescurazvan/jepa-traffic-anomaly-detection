@@ -7,6 +7,7 @@ On the test split the weights, scales, thresholds and usual errors are those of 
 computed again: the images illustrate the single test run, whose scores are read from scores/final_test."""
 import argparse
 import pickle
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
@@ -185,9 +186,10 @@ class VJEPA2(Frozen):
 VIEWS = {CLASSIC: HOF, "ConvAE": Autoencoder, "Future frame": FutureFrame, "VideoMAE surprise": VideoMAE, MAIN: VJEPA2}
 
 
-def choose(scores, limits, clips, levels):
+def choose(scores, limits, clips, levels, skip=()):
     """{why: clip}: for each group the 90th, 50th and 10th percentile of the AUC per clip of the V-JEPA 2 surprise, then the
-    clip with the largest share of false alarms, and the one where HOF + GMM leads by most."""
+    clip with the largest share of false alarms (in a tie, the most frames), and the one where HOF + GMM leads by most.
+    skip: names that the last two leave out, for example a clip with a readable licence plate."""
     auc = {k: Evaluator(fill_missing(scores[k], levels[k]), [c.labels for c in clips]).per_clip for k in (MAIN, CLASSIC)}
     usable = [i for i, c in enumerate(clips) if c.start >= FIRST + 10 and np.isfinite(auc[MAIN][i])]
     out = {}
@@ -197,8 +199,12 @@ def choose(scores, limits, clips, levels):
             out[f"{group}, {q}th percentile"] = order[int(q * (len(order) - 1) / 100)]
 
     def first(value):
-        return max((i for i in usable if i not in out.values()), key=value)
-    out["most false alarms"] = first(lambda i: np.mean(scores[MAIN][i][FIRST:clips[i].start] > limits[MAIN]))
+        return max((i for i in usable if i not in out.values() and clips[i].name not in skip), key=value)
+
+    def false_alarms(i):
+        alarm = scores[MAIN][i][FIRST:clips[i].start] > limits[MAIN]
+        return alarm.mean(), alarm.sum()
+    out["most false alarms"] = first(false_alarms)
     out["HOF + GMM better"] = first(lambda i: auc[CLASSIC][i] - auc[MAIN][i])
     return out, auc[MAIN]
 
@@ -292,6 +298,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--split", choices=["dev", "test"], default="dev")
     p.add_argument("--clips", type=int, nargs="+", help="only these numbers in the list of chosen clips, from 0")
+    p.add_argument("--skip", nargs="+", default=(), help="clips not suitable for publication, left out of the last two choices")
     p.add_argument("--every", type=int, default=2, help="frames between two images of the .gif")
     p.add_argument("--out", help="default: results/dota/views, or results/dota/views_test")
     a = p.parse_args()
@@ -305,9 +312,11 @@ def main():
 
         def standard(methods):
             return [np.mean([(s - m) / d for s, (m, d) in zip(seeds, scales, strict=True)], 0) for seeds in zip(*methods[k], strict=True)]
-        completed = fill_missing(standard(on_dev))
-        scores[k], limits[k], levels[k] = standard(saved), alarm_threshold(completed, dev), normal_level(completed, dev)
-    chosen, auc = choose(scores, limits, clips, levels)
+        on_scale = standard(on_dev)
+        # as in the table of the alarms: only frames with a score of their own
+        own = [(s[FIRST:], replace(c, start=c.start - FIRST)) for s, c in zip(on_scale, dev, strict=True) if c.start > FIRST]
+        scores[k], limits[k], levels[k] = standard(saved), alarm_threshold(*zip(*own)), normal_level(fill_missing(on_scale), dev)
+    chosen, auc = choose(scores, limits, clips, levels, a.skip)
     chosen = [x for n, x in enumerate(chosen.items()) if a.clips is None or n in a.clips]
     out = Path(a.out or "results/dota/views" + "_test" * (a.split == "test"))
     out.mkdir(parents=True, exist_ok=True)

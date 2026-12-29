@@ -34,3 +34,7 @@ def test_clips_are_chosen_by_the_rule():
         three = [chosen[f"{group}, {q}th percentile"] for q in (90, 50, 10)]
         assert all(clips[i].ego == ego for i in three)
         assert auc[three[0]] >= auc[three[1]] >= auc[three[2]]
+    worst = clips[chosen["most false alarms"]].name
+    skipped = choose(scores, {MAIN: 1.0}, clips, {MAIN: 0, CLASSIC: 0}, skip=(worst,))[0]
+    assert clips[skipped["most false alarms"]].name != worst
+    assert all(skipped[k] == v for k, v in chosen.items() if "percentile" in k)
