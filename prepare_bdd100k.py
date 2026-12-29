@@ -38,6 +38,8 @@ EXCLUDED = {name: reason for reason, names in (
     9692dec3-ddb45506 21ac5d8b-05597698 478fb6de-e29aadee a33f0d40-35a07962 70879a7c-3d611348
     45339f41-f7ea03a5 82f70eba-55fe4210
     """),
+    ("no 10 s without a pause", "a296eb41-69170cf7"),  # found by choose_start; here only to keep its place in the order
+    ("camera points up, road hardly visible", "52090143-05ff31f4 903bc127-c5b3065d"),
 ) for name in names.split()}
 COUNT = threading.Lock()
 received = 0
