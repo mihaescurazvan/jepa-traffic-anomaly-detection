@@ -2,10 +2,11 @@
 
 Downloads the videos of configs/bdd100k_subset.csv, each one alone, from the official archive, and writes 10 s of each as
 frames, like prepare_frames.py for DoTA: whole image, short side 256, JPEG 95, 10 fps by the time stamps of the video.
-Can be stopped and started again. A spare video replaces only a broken, vertical or short one, or one of NO_ROAD, never a
-failed connection."""
+A segment with a pause in the recording gets another start in the same video. A spare video replaces a broken, vertical or
+short one, one without 10 s free of pauses, or one of EXCLUDED, never a failed connection. Can be stopped and started again."""
 import argparse
 import csv
+import hashlib
 import json
 import os
 import shutil
@@ -26,8 +27,18 @@ from prepare_frames import resize_short
 URL, TOTAL = "http://128.32.162.150/bdd100k/bdd100k_videos.zip", 1969155915058
 OUT = Path("data/bdd100k")
 FPS, SECONDS, SIZE, QUALITY, LIMIT = 10, 10, 256, 95, 10e9
-# found by eye, before any training: the segment is black or almost black from the first to the last frame
-NO_ROAD = {"664386e2-f441ef8e", "9137ed28-2af46bbc", "16e75055-a50394ca", "5ac6f621-c38e1d55", "6cef631b-0cc9b0e8"}
+GAP, AFTER = 0.1, 1  # seconds: a pause in the recording, and the distance of a new start from the pause before it
+# found by eye, before any training; the spare videos follow this order
+EXCLUDED = {name: reason for reason, names in (
+    ("no road visible in the segment", """
+    664386e2-f441ef8e 9137ed28-2af46bbc 16e75055-a50394ca 5ac6f621-c38e1d55 6cef631b-0cc9b0e8
+    """),
+    ("camera moved or covered, or road blocked", """
+    ab7217b3-e81cedf1 ab4796d2-3f8d222b af7625dd-05ce622c 57e550c0-c37d3c88 336ced6c-5ca73aaa
+    9692dec3-ddb45506 21ac5d8b-05597698 478fb6de-e29aadee a33f0d40-35a07962 70879a7c-3d611348
+    45339f41-f7ea03a5 82f70eba-55fe4210
+    """),
+) for name in names.split()}
 COUNT = threading.Lock()
 received = 0
 
@@ -93,12 +104,31 @@ def download(row):
     raise ConnectionError(f"{row['video']}: no connection")
 
 
+def choose_start(row, t, duration):
+    """Start of the segment and, if a pause ruled out the first one, that start, the pause and the number of the draw."""
+    k = np.flatnonzero(np.diff(t) >= GAP - 1e-9)
+    before, after = t[k], t[k + 1]
+
+    def paused(start):
+        return (after > start) & (before < start + SECONDS)
+    first = start = float(row["start_fraction"]) * (duration - SECONDS)
+    if not paused(first).any():
+        return first, {}
+    info = {"first_start": first, "pause": float((after - before)[paused(first)].max())}
+    for draw in range(1, 1000):
+        digits = hashlib.md5(f"0:start:{row['video']}:{draw}".encode()).hexdigest()[:13]
+        start = int(digits, 16) / 16 ** 13 * (duration - SECONDS)
+        if not (paused(start) | (after <= start) & (start < after + AFTER)).any():
+            return start, info | {"draw": draw}
+    raise Rejected(f"no {SECONDS} s without a pause")
+
+
 def extract(row):
     """Frames of the segment, and what the video says about itself."""
     cv2.setNumThreads(1)
     name = row["video"]
-    if name in NO_ROAD:
-        raise Rejected("no road visible in the segment")
+    if name in EXCLUDED:
+        raise Rejected(EXCLUDED[name])
     cap = cv2.VideoCapture(str(OUT / "videos" / f"{name}.mov"), cv2.CAP_FFMPEG)
     if not cap.isOpened():
         raise Rejected("cannot be opened")
@@ -126,7 +156,8 @@ def extract(row):
     info |= {"frames": len(t), "duration": duration, "fps": (len(t) - 1) / t[-1], "largest_gap": np.diff(t).max()}
     if duration < SECONDS:
         raise Rejected(f"only {duration:.2f} s")
-    start = float(row["start_fraction"]) * (duration - SECONDS)
+    start, moved = choose_start(row, t, duration)
+    info |= moved
     want = start + np.arange(FPS * SECONDS) / FPS
     right = np.clip(np.searchsorted(t, want), 1, len(t) - 1)
     pick = np.where(want - t[right - 1] <= t[right] - want, right - 1, right)
@@ -228,19 +259,31 @@ def main():
         process(main_rows[:a.first], a.connections, a.workers)
         return
     found = process(main_rows, a.connections, a.workers)
-    bad = [m for m in found if not m["ok"]]
-    good, used, replaced = [], 0, []
-    # the spare videos in the order of the list, for the rejected ones in the order of the list
+    place = list(EXCLUDED)
+    bad = sorted((m for m in found if not m["ok"]),
+                 key=lambda m: (place.index(m["video"]) if m["video"] in EXCLUDED else len(place), m["order"]))
+    good, used, changes = [], 0, []
+
+    def moved(order, m):
+        if "draw" in m:
+            changes.append((order, m["video"], f"pause of {m['pause']:.2f} s", "new start", "", "", f"{m['first_start']:.3f}",
+                            f"{m['start']:.3f}", m["draw"]))
+    # the spare videos in the order of the list
     for m in bad:
         while True:
             if used == len(spare):
                 sys.exit(f"no spare video left, {len(bad)} rejected")
             s, = process([spare[used]], 1, 1)
             used += 1
-            replaced.append((m["order"], m["video"], m["reason"], s["order"], s["video"], "used" if s["ok"] else s["reason"]))
+            changes.append((m["order"], m["video"], m["reason"], "spare" if s["ok"] else f"spare rejected: {s['reason']}",
+                            s["order"], s["video"], "", "", ""))
             if s["ok"]:
                 good.append((m["order"], s))
+                moved(m["order"], s)
                 break
+    for m in found:
+        if m["ok"]:
+            moved(m["order"], m)
     chosen = sorted([(m["order"], m) for m in found if m["ok"]] + good, key=lambda x: x[0])
     total, rows = 0, []
     for order, m in chosen:
@@ -250,12 +293,14 @@ def main():
         total += m["bytes"]
         rows.append((order, m["video"], f"{m['start']:.3f}", f"{m['duration']:.3f}", m["bytes"]))
     for name, header, lines in (("final_list.csv", ("order", "video", "start", "duration", "frame_bytes"), rows),
-                                ("replacements.csv", ("order", "rejected", "reason", "spare_order", "spare", "result"), replaced)):
+                                ("replacements.csv", ("order", "video", "reason", "change", "spare_order", "spare", "old_start",
+                                                      "new_start", "draw"), changes)):
         with open(OUT / name, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(header)
             w.writerows(lines)
-    print(f"DONE: {len(rows)} videos, {len(rows) * SECONDS / 3600:.2f} h, {total / 1e9:.2f} GB of frames, {len(replaced)} spare videos tried")
+    print(f"DONE: {len(rows)} videos, {len(rows) * SECONDS / 3600:.2f} h, {total / 1e9:.2f} GB of frames, {used} spare videos tried, "
+          f"{sum('draw' in m for _, m in chosen)} new starts")
 
 
 if __name__ == "__main__":
