@@ -1,0 +1,5 @@
+# The same twins on the frozen V-JEPA 2.1 ViT-L (ablation). The step is the one chosen with the other two encoders.
+base: twins_vjepa2_step2.yaml
+model: vjepa21
+checkpoint: checkpoints/vjepa21_vitl.pt
+context: ema_encoder

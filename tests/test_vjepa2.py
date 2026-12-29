@@ -10,6 +10,7 @@ from future_checks import FAR, changed_futures, other_moments, paired
 from tad.future import TUBELETS, frame_scores, normalise, window_errors, window_index, window_scores
 from tad.models.videomae import VideoMAE
 from tad.models.vjepa2 import CODE, VJEPA2, official_code, trained_mask_token
+from tad.models.vjepa21 import VJEPA21
 
 SIZE, LENGTH, CTX = 64, 16, 8
 
@@ -38,6 +39,19 @@ def small_vjepa2(size=SIZE):
                                            num_mask_tokens=10, **common)
     nn.init.normal_(predictor.mask_tokens[0])
     return VJEPA2(*encoders, predictor).eval()
+
+
+def small_vjepa21(size=SIZE):
+    pytest.importorskip("timm")
+    pytest.importorskip("einops")
+    if not CODE.exists():
+        pytest.skip("the official V-JEPA 2 code is not available")
+    official_code()
+    from app.vjepa_2_1.models.vision_transformer import VisionTransformer
+    torch.manual_seed(0)
+    return VJEPA21(VisionTransformer(
+        img_size=(384, 384), patch_size=16, num_frames=64, tubelet_size=2, embed_dim=48, depth=12, num_heads=2, use_rope=True,
+        interpolate_rope=True, img_temporal_dim_size=1, norm_layer=partial(nn.LayerNorm, eps=1e-6), init_std=0.2)).eval()
 
 
 @pytest.fixture(scope="module", params=[small_vjepa2, small_videomae], ids=["vjepa2", "videomae"])

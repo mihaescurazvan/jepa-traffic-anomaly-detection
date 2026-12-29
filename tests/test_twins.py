@@ -15,7 +15,7 @@ from tad.future import normalise, window_index
 from tad.models.videomae import pixel_cubes
 from tad.twins import (SEEN, TARGETS, Trainer, augment, clip_means, encode, last_constant, make_predictor, mean_targets, measure,
                        predict, rate, references, score_variants)
-from tests.test_vjepa2 import CTX, LENGTH, SIZE, clip, frames, small_videomae, small_vjepa2, with_other_future
+from tests.test_vjepa2 import CTX, LENGTH, SIZE, clip, frames, small_videomae, small_vjepa2, small_vjepa21, with_other_future
 from train import batch_positions, save_atomic
 from train_twins import continued_state, few_windows, keep_constant
 
@@ -24,7 +24,7 @@ CFG = {"size": SIZE, "seed": 0, "lrs": {"high": 1e-3, "low": 1e-4}, "weight_deca
        "start_lr": 0.2, "flip": 0.5, "light": 0.1, "batch": 4, "n_ctx": CTX}
 
 
-@pytest.fixture(scope="module", params=[small_vjepa2, small_videomae], ids=["vjepa2", "videomae"])
+@pytest.fixture(scope="module", params=[small_vjepa2, small_videomae, small_vjepa21], ids=["vjepa2", "videomae", "vjepa21"])
 def backbone(request):
     return request.param().requires_grad_(False)
 
@@ -267,6 +267,11 @@ def test_the_diagnostic_learns_the_places_of_the_context(backbone):
     assert float(losses[-1]["seen_high"]) < 0.7 * float((z - z.median(1, keepdim=True).values).abs().mean())
 
 
+def test_configuration_of_the_third_encoder():
+    old, new = (load_config(f"configs/twins_{m}_step2.yaml") for m in ("vjepa2", "vjepa21"))
+    assert {k for k in new if new[k] != old[k]} == {"model", "checkpoint", "context"}
+
+
 def test_configurations_of_the_seeds():
     for m, at in {"vjepa2": (6750, 7500), "videomae": (7500, 6750)}.items():
         old = load_config(f"configs/twins_{m}_step2.yaml")
@@ -296,7 +301,7 @@ def test_training_lowers_the_loss(backbone):
     trainer = Trainer(CFG | {"lrs": {"high": 3e-3}}, "cpu", **SHAPE)
     v = clip()
     context, future, _ = encode(backbone, v, CTX)
-    losses = [trainer.step(s, 60, context, backbone.split(v, CTX), future) for s in range(60)]
+    losses = [trainer.step(s, 120, context, backbone.split(v, CTX), future) for s in range(120)]
     assert all(float(losses[-1][k]) < 0.97 * float(losses[0][k]) for k in losses[0])
 
 

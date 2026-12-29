@@ -23,9 +23,12 @@ class FutureModel(nn.Module):
     patch = 16
     power = 1                   # of the error: 1 or 2
     targets_see_future = False  # the target of a frame also depends on the later frames of the window
+    predicts = True             # has a predictor of its own targets; without one there are only copy and average
 
     def add_untrained(self, seeds):
         """Predictors with random weights, a control for the trained one."""
+        if not self.predicts:
+            return
         self.untrained = nn.ModuleList(self.fresh_predictor(s) for s in seeds).eval().requires_grad_(False)
 
     def split(self, clip, n_ctx):
@@ -53,7 +56,7 @@ class FutureModel(nn.Module):
 
         def repeat(tubelet):
             return tubelet.repeat(1, future.shape[1] // side ** 2, 1)
-        guess = {"surprise": self.predict(context, clip, n_ctx)}
+        guess = {"surprise": self.predict(context, clip, n_ctx)} if self.predicts else {}
         guess |= {f"untrained{i}": self.predict(context, clip, n_ctx, p) for i, p in enumerate(self._modules.get("untrained", ()))}
         known = {"": self.context_targets(context, clip, n_ctx)}
         if self.targets_see_future:

@@ -1,0 +1,6 @@
+# Frozen V-JEPA 2.1 ViT-L, the third encoder: copy, average of the context and nearest neighbours, without a surprise.
+# The windows are those of V-JEPA 2; the last stage of its training used 384 px.
+base: vjepa2.yaml
+model: vjepa21
+checkpoint: checkpoints/vjepa21_vitl.pt   # only the weights "ema_encoder" of https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitl_dist_vitG_384.pt
+context: ema_encoder                      # the same weights for the context and for the targets

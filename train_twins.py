@@ -30,7 +30,7 @@ from train import batch_positions, pick_device, save_atomic
 
 UNTRAINED = range(5)
 OVERFIT = {8: ("average", 0.5), 100: ("average", 0.9)}   # largest error allowed, as a share of the reference
-OWN = {"vjepa2": "latent", "videomae": "pixel"}          # target of the scores saved by frozen_scores.py
+OWN = {"vjepa2": "latent", "vjepa21": "latent", "videomae": "pixel"}   # target of the scores saved by frozen_scores.py
 
 
 def wait(device):

@@ -80,7 +80,8 @@ def measure_change(backbone, twins, own, frames, index, other, n_ctx, batch, dev
             context, future, _ = encode(backbone, clip, n_ctx)
             far = encode(backbone, far, n_ctx)[1]
             guess = {k: predict(m, context, ids) for k, m in twins.items()}
-            guess["original", own] = backbone.predict(context, clip, n_ctx).float()
+            if backbone.predicts:
+                guess["original", own] = backbone.predict(context, clip, n_ctx).float()
         real, far = ({t: change(z[t], per_t) for t in TARGETS} for z in (future, far))
         parts.append({k: {m: v.cpu().numpy() for m, v in compare(change(g, per_t), real[k[1]], far[k[1]]).items()}
                       for k, g in guess.items()})
@@ -101,7 +102,7 @@ def table(results):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--encoders", nargs="+", default=list(OWN), choices=list(OWN))
+    p.add_argument("--encoders", nargs="+", default=["vjepa2", "videomae"], choices=list(OWN))
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--paths", default="configs/paths.yaml")

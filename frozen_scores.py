@@ -144,7 +144,8 @@ def main():
     p.add_argument("--config", required=True)
     p.add_argument("--steps", type=int, nargs="+", default=[1, 2])
     p.add_argument("--clips", type=int, help="only a fixed random sample of the clips, for a trial")
-    p.add_argument("--check", help="errors of the acceptance checks: compare, test that the scores are causal, then stop at the first failure")
+    p.add_argument("--check", nargs="?", const="", help="test that the scores are causal and, with the errors of the acceptance "
+                                                       "checks, compare them; stop at the first failure")
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--runs", default="runs/frozen_dev")
     p.add_argument("--scores", default="scores/frozen_dev")
@@ -178,7 +179,7 @@ def main():
         bank = torch.from_numpy(vectors).to(device)
         log(f"step {step}: bank of {len(bank)} vectors from {len(windows)} windows")
         index = window_index(target.lengths, target.offset, cfg["length"], step)
-        if a.check:
+        if a.check is not None:
             at = target.offset[0]
             if not check_causal(model, target.frames[at:at + 50], bank, cfg, step, a.batch, device):
                 sys.exit("FAILED: a score is not causal")
