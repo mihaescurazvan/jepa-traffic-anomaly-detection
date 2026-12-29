@@ -13,7 +13,7 @@ from tad.data.dota import Clip
 from tad.data.windows import training_index
 from tad.future import normalise, window_index
 from tad.models.videomae import pixel_cubes
-from tad.twins import (TARGETS, Trainer, augment, clip_means, encode, last_constant, make_predictor, mean_targets, measure,
+from tad.twins import (SEEN, TARGETS, Trainer, augment, clip_means, encode, last_constant, make_predictor, mean_targets, measure,
                        predict, rate, references, score_variants)
 from tests.test_vjepa2 import CTX, LENGTH, SIZE, clip, frames, small_videomae, small_vjepa2, with_other_future
 from train import batch_positions, save_atomic
@@ -224,6 +224,56 @@ def test_only_the_chosen_predictors_are_trained(backbone):
     steps(both, backbone, 0, 2)
     assert list(steps(some, backbone, 0, 2)) == names
     assert all(same(both.predictors[k], some.predictors[k]) for k in names)
+
+
+def test_the_diagnostic_does_not_change_the_twins(backbone):
+    names = {"latent_low": 3, "pixel_low": 4}
+    two, three = (Trainer(CFG | {"predictors": names, "seen": s}, "cpu", **SHAPE) for s in (None, "low"))
+    assert list(two.predictors) == list(names) and list(three.predictors) == [*names, "seen_low"]
+    assert same(three.predictors["seen_low"], three.predictors["pixel_low"])          # the same start as the pixel twin
+    a, b = steps(two, backbone, 0, 4), steps(three, backbone, 0, 4)
+    assert all(a[k] == b[k] and same(two.predictors[k], three.predictors[k]) for k in names)
+    assert not same(three.predictors["seen_low"], three.predictors["pixel_low"])
+    x, index = frames(40), window_index([40], [0], LENGTH)
+    e, f = (measure(backbone, t.predictors, x, index, CTX, 4, "cpu", controls=True) for t in (two, three))
+    assert set(f) - set(e) == {"seen_low"} and all(np.array_equal(e[k], f[k], equal_nan=True) for k in e)
+    assert all(np.isfinite(e[k][:, :, 0]).all() for k in e)
+
+
+@torch.no_grad()
+def test_places_of_the_context_as_questions(backbone, predictors):
+    x = clip()
+    context, target, known = encode(backbone, x, CTX)
+    ids = backbone.split(x, CTX)
+    guess = predict(predictors["pixel"], context, ids, SEEN)
+    assert torch.equal(target[SEEN], known["pixel"]) and guess.shape == target[SEEN].shape
+    # every answer belongs to its place, although the place is also that of a context token
+    order = torch.randperm(ids[0].shape[1], generator=torch.Generator().manual_seed(0))
+    turned = predictors["pixel"](context, [ids[0]], [ids[0][:, order]], mask_index=0)
+    assert torch.allclose(turned, guess[:, order], atol=1e-5)
+    assert not torch.allclose(turned, guess, atol=1e-5)
+    # neither the answer nor the target sees the later frames
+    other, target_other, _ = encode(backbone, with_other_future(x), CTX)
+    assert torch.equal(predict(predictors["pixel"], other, ids, SEEN), guess) and torch.equal(target_other[SEEN], target[SEEN])
+
+
+def test_the_diagnostic_learns_the_places_of_the_context(backbone):
+    """With one window, the error must fall below that of the best prediction that ignores the place."""
+    trainer = Trainer(CFG | {"lrs": {"high": 3e-3}, "predictors": ["pixel_high"], "seen": "high", "warmup": 0.05}, "cpu", **SHAPE)
+    v = clip()
+    context, target, _ = encode(backbone, v, CTX)
+    losses = [trainer.step(s, 400, context, backbone.split(v, CTX), target) for s in range(400)]
+    z = target[SEEN]
+    assert float(losses[-1]["seen_high"]) < 0.7 * float((z - z.median(1, keepdim=True).values).abs().mean())
+
+
+def test_configurations_of_the_seeds():
+    for m, at in {"vjepa2": (6750, 7500), "videomae": (7500, 6750)}.items():
+        old = load_config(f"configs/twins_{m}_step2.yaml")
+        for seed in (1, 2):
+            new = load_config(f"configs/twins_{m}_step2_seed{seed}.yaml")
+            assert {k for k in new if new[k] != old[k]} == {"seed", "predictors", "keep"} | ({"seen"} if seed == 1 else set())
+            assert new["seed"] == seed and new["predictors"] == dict(zip(("latent_low", "pixel_low"), at))
 
 
 def test_every_predictor_is_trained_alone(backbone):

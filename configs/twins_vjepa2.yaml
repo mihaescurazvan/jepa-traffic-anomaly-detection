@@ -19,6 +19,7 @@ weight_decay: 0.04       # p. 37
 flip: 0.5
 light: 0.1               # brightness and contrast, at most +-10% (ours)
 rise: null               # steps with a rising rate, if not the share above
-predictors: null         # only these, for example [latent_high, pixel_low]; all if empty
+predictors: null         # only these, with the training step of the weights to keep, for example {latent_low: 6750}; all if empty
+seen: null               # learning rate of a third predictor, which rebuilds the pixels of the context (diagnostic)
 keep: true               # keep the full state of the last evaluation with a constant rate, for a larger budget
 continues: null          # run whose kept state is the start

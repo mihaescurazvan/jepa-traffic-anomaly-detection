@@ -1,0 +1,4 @@
+# Third seed of the chosen twins.
+base: twins_videomae_step2_seed1.yaml
+seed: 2
+seen: null

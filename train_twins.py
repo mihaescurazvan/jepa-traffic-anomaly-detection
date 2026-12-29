@@ -2,7 +2,8 @@
 
 Trains the latent and the pixel twin on a frozen encoder, on normal frames, both learning rates in the same run, and
 scores the development clips at regular steps. A configuration with `continues` starts from the state that another run
-kept at its last evaluation with a constant learning rate, so that a larger budget repeats no step."""
+kept at its last evaluation with a constant learning rate, so that a larger budget repeats no step. With `seen`, a third
+predictor rebuilds the pixels of the context, a diagnostic without an anomaly score."""
 import argparse
 import json
 import os
@@ -23,7 +24,7 @@ from tad.future import normalise, window_index
 from tad.models.frozen import load_frozen
 from tad.reconstruction import MAIN
 from tad.scores import GIT_HASH
-from tad.twins import (TARGETS, Trainer, augment, clip_means, encode, half, last_constant, make_predictor, mean_targets,
+from tad.twins import (SEEN, TARGETS, Trainer, augment, clip_means, encode, half, last_constant, make_predictor, mean_targets,
                        measure, predict, rate, references, score_variants)
 from train import batch_positions, pick_device, save_atomic
 
@@ -54,10 +55,11 @@ def check_causal(backbone, predictors, bank, cfg, device, times=4):
         clip = normalise(x[torch.as_tensor(index[:4])].to(device))
         with torch.no_grad(), half(device):
             context = encode(backbone, clip, cfg["n_ctx"])[0]
-            return {k: predict(p, context, backbone.split(clip, cfg["n_ctx"])) for k, p in predictors.items()}
+            return {k: predict(p, context, backbone.split(clip, cfg["n_ctx"]), k.split("_")[0]) for k, p in predictors.items()}
 
     def scores(x):
-        errors = measure(backbone, predictors, x, index, cfg["n_ctx"], 16, device, controls=True)
+        twins = {k: p for k, p in predictors.items() if not k.startswith(SEEN)}
+        errors = measure(backbone, twins, x, index, cfg["n_ctx"], 16, device, controls=True)
         return {(k, v): s[0] for k, e in errors.items() for v, s in score_variants(e, index, [n], [0]).items()}
     before = guesses(frames)
     # another future for the first window only: the others share its frames
@@ -97,18 +99,20 @@ def check_saved(backbone, dev, index, cfg, device, limit=1e-4, n=512):
 
 
 def evaluate(backbone, predictors, sets, cfg, device, label, run, **controls):
-    """Region errors on disk; for every predictor the errors per clip on normal frames and the metrics on dev."""
+    """Region errors on disk; for every predictor the errors per clip on normal frames and, for the twins and their
+    references, the metrics on dev."""
     (fit, fit_index), (dev, dev_index, normal) = sets
     errors = measure(backbone, predictors, dev.frames, dev_index, cfg["n_ctx"], 32, device, **controls)
     save_atomic(run / f"errors_{label}.npz", lambda p: write_npz(p, errors))
     seen = measure(backbone, predictors, fit.frames, fit_index, cfg["n_ctx"], 32, device, **controls)
     labels, rows = [c.labels for c in dev.clips], {}
     for k, e in errors.items():
-        scores = score_variants(e, dev_index, dev.lengths, dev.offset)
         rows[k] = {"dev": clip_means(e[normal], dev.clip_of(dev_index[normal])).round(6).tolist(),
-                   "fit": clip_means(seen[k], fit.clip_of(fit_index)).round(6).tolist(),
-                   "scores": {v: {m: round(float(x), 2) for m, x in Evaluator(fill_missing(s), labels)().items()}
-                              for v, s in scores.items()}}
+                   "fit": clip_means(seen[k], fit.clip_of(fit_index)).round(6).tolist()}
+        if not k.startswith(SEEN):
+            scores = score_variants(e, dev_index, dev.lengths, dev.offset)
+            rows[k]["scores"] = {v: {m: round(float(x), 2) for m, x in Evaluator(fill_missing(s), labels)().items()}
+                                 for v, s in scores.items()}
     return rows
 
 
@@ -121,6 +125,10 @@ def show(rows, controls, title):
     print(title)
     for k, r in rows.items():
         t = k.split("_")[0]
+        if t == SEEN:
+            print(f"  {k:18s} " + "; ".join(f"{s} {np.mean(r[s]):.4f} ({np.mean(r[s]) / np.mean(controls[SEEN + '_constant'][s]):.3f} "
+                                            "of the constant)" for s in ("dev", "fit")), flush=True)
+            continue
         parts = [f"{s} {np.mean(r[s]):.4f} ({np.mean(r[s]) / np.mean(controls[t + '_copy'][s]):.3f} of the copy, "
                  f"{np.mean(r[s]) / np.mean(controls[t + '_average'][s]):.3f} of the average)" for s in ("dev", "fit")]
         m = r["scores"][MAIN]
@@ -210,7 +218,7 @@ def continued_state(cfg, run, device):
     source = run.parent / cfg["continues"]
     state = torch.load(source / "constant.pt", map_location=device, weights_only=True)
     old, free = state["log"]["config"], ("steps", "rise", "continues", "keep")
-    changed = [k for k in cfg if k not in free and cfg[k] != old[k]]
+    changed = [k for k in cfg if k not in free and cfg[k] != old.get(k)]
     if changed:
         raise ValueError(f"{changed} differ from {source}")
     for step in range(state["step"]):
@@ -307,6 +315,8 @@ def main():
         rng = np.random.default_rng(0)
         one = np.stack([rng.permutation(index[clip == i])[0] for i in np.unique(clip)])   # one window per training clip
         constant = mean_targets(backbone, bank.frames, one, cfg["n_ctx"], 32, device)
+        if not cfg["seen"]:
+            del constant[SEEN]
         untrained = {f"{t}_untrained{s}": make_predictor(t, cfg["size"], s).to(device) for t in TARGETS for s in UNTRAINED}
         log["controls"] = evaluate(backbone, untrained, sets, cfg, device, "controls", run, constant=constant, controls=True)
         del untrained
@@ -329,7 +339,13 @@ def main():
         if done % cfg["eval_every"] == 0:
             begin = wait(device)
             rows = evaluate(backbone, trainer.predictors, sets, cfg, device, f"step{done:06d}", run)
+            if isinstance(cfg["predictors"], dict):     # the training steps are already chosen
+                for k in (k for k, at in cfg["predictors"].items() if at == done):
+                    save_atomic(run / f"chosen_{k}.pt", lambda p: torch.save(
+                        {"model": trainer.predictors[k].state_dict(), "config": cfg, "step": done, "git": GIT_HASH}, p))
             for k, r in rows.items():
+                if isinstance(cfg["predictors"], dict) or "scores" not in r:
+                    continue
                 best = max((p["rows"][k]["scores"][MAIN]["auc_onset"] for p in log["points"]), default=-1)
                 if r["scores"][MAIN]["auc_onset"] > best:
                     save_atomic(run / f"best_{k}.pt", lambda p: torch.save(

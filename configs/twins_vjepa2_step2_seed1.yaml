@@ -1,0 +1,6 @@
+# Second seed of the twins chosen on the development set (results/dota/twins_dev.md), with the predictor of the context.
+base: twins_vjepa2_step2.yaml
+seed: 1
+predictors: {latent_low: 6750, pixel_low: 7500}
+seen: low
+keep: false

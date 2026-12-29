@@ -13,6 +13,7 @@ from tad.models.vjepa2 import official_code
 from tad.reconstruction import POOLS, SMOOTH, region_means, smooth
 
 TARGETS = ("latent", "pixel")
+SEEN = "seen"           # diagnostic, not a twin: the pixels of the context, asked at the places of the context tokens
 
 
 def make_predictor(target, size, seed, embed_dim=1024, pixels=2 * 16 * 16 * 3, dim=384, depth=12, heads=12):
@@ -25,7 +26,7 @@ def make_predictor(target, size, seed, embed_dim=1024, pixels=2 * 16 * 16 * 3, d
             img_size=(size, size), patch_size=16, num_frames=64, tubelet_size=2, embed_dim=embed_dim,
             predictor_embed_dim=dim, depth=depth, num_heads=heads, use_rope=True, use_mask_tokens=True,
             num_mask_tokens=10, norm_layer=partial(nn.LayerNorm, eps=1e-6))
-        if target == "pixel":
+        if target != "latent":
             model.predictor_proj = nn.Linear(dim, pixels)
             nn.init.trunc_normal_(model.predictor_proj.weight, std=model.init_std)
             nn.init.zeros_(model.predictor_proj.bias)
@@ -39,16 +40,17 @@ def half(device):
 
 @torch.no_grad()
 def encode(backbone, clip, n_ctx):
-    """Context tokens; {target: later tokens}; {target: tokens of the context, which have not seen the future}."""
+    """Context tokens; {target: values to predict, the later ones for the twins and those of the context for SEEN};
+    {target: tokens of the context, which have not seen the future}."""
     k = backbone.split(clip, n_ctx)[0].shape[1]
     context, whole, cubes = backbone.encode_context(clip, n_ctx).float(), backbone.encode_whole(clip).float(), pixel_cubes(clip)
-    future = {"latent": F.layer_norm(whole, whole.shape[-1:])[:, k:], "pixel": cubes[:, k:]}
+    future = {"latent": F.layer_norm(whole, whole.shape[-1:])[:, k:], "pixel": cubes[:, k:], SEEN: cubes[:, :k]}
     return context, future, {"latent": F.layer_norm(context, context.shape[-1:]), "pixel": cubes[:, :k]}
 
 
-def predict(predictor, context, ids):
+def predict(predictor, context, ids, target=None):
     """ids: positions of the context tokens and of the later tokens. The later frames are not an input."""
-    return predictor(context, [ids[0]], [ids[1]], mask_index=0).float()
+    return predictor(context, [ids[0]], [ids[0] if target == SEEN else ids[1]], mask_index=0).float()
 
 
 def references(known, future, per_t):
@@ -60,7 +62,7 @@ def references(known, future, per_t):
 
 @torch.no_grad()
 def measure(backbone, predictors, frames, index, n_ctx, batch, device, constant=None, controls=False, exact=False):
-    """{name: (windows, later tubelets, 1 + regions)}, mean absolute errors. Predictors are named <target>_<setting>.
+    """{name: (windows, predicted tubelets, 1 + regions)}, mean absolute errors. Predictors are named <target>_<setting>.
 
     controls: also the references of both targets and, if given, the constants. exact: float32 everywhere."""
     parts = []
@@ -68,13 +70,12 @@ def measure(backbone, predictors, frames, index, n_ctx, batch, device, constant=
         clip = normalise(frames[torch.as_tensor(index[i:i + batch], device=frames.device)].to(device))
         with half("cpu" if exact else device):
             context, future, known = encode(backbone, clip, n_ctx)
-            guess = {k: predict(p, context, backbone.split(clip, n_ctx)) for k, p in predictors.items()}
+            guess = {k: predict(p, context, backbone.split(clip, n_ctx), k.split("_")[0]) for k, p in predictors.items()}
         side = clip.shape[-1] // backbone.patch
         if controls:
             for t in TARGETS:
                 guess |= {f"{t}_{k}": g for k, g in references(known[t], future[t], side ** 2).items()}
-                if constant is not None:
-                    guess[f"{t}_constant"] = constant[t]
+            guess |= {f"{t}_constant": z for t, z in (constant or {}).items()}
         parts.append({k: region_means((g - future[k.split("_")[0]]).abs().mean(-1).unflatten(1, (-1, side, side)))
                       .float().cpu().numpy() for k, g in guess.items()})
     return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
@@ -82,7 +83,7 @@ def measure(backbone, predictors, frames, index, n_ctx, batch, device, constant=
 
 @torch.no_grad()
 def mean_targets(backbone, frames, index, n_ctx, batch, device):
-    """{target: (later tokens, values)}: the best constant for every later tubelet and place, in the squared error."""
+    """{target: (predicted tokens, values)}: the best constant for every tubelet and place, in the squared error."""
     total = {}
     for i in range(0, len(index), batch):
         clip = normalise(frames[torch.as_tensor(index[i:i + batch], device=frames.device)].to(device))
@@ -123,12 +124,16 @@ def last_constant(cfg):
 
 
 class Trainer:
-    """One predictor and one optimiser for every target and learning rate; all see the same batches."""
+    """One predictor and one optimiser for every target and learning rate; all see the same batches.
+
+    `seen` in the configuration adds the diagnostic predictor SEEN with that learning rate."""
 
     def __init__(self, cfg, device, **shape):
         self.cfg, self.device = cfg, device
         names = [f"{t}_{k}" for t in TARGETS for k in cfg["lrs"]]
         names = [k for k in names if k in (cfg.get("predictors") or names)]
+        if cfg.get("seen"):
+            names.append(f"{SEEN}_{cfg['seen']}")
         self.predictors = {k: make_predictor(k.split("_")[0], cfg["size"], cfg["seed"], **shape).to(device) for k in names}
         self.optimizers = {k: self.optimizer(p) for k, p in self.predictors.items()}
         self.stopped = {}   # name -> step at which the loss was not finite
@@ -152,7 +157,7 @@ class Trainer:
                 group["lr"] = self.cfg["lrs"][setting] * rate(step, steps, self.cfg["warmup"], self.cfg["start_lr"],
                                                                self.cfg.get("rise"))
             with half(self.device):
-                guess = predict(model, context, ids)
+                guess = predict(model, context, ids, target)
             loss = (guess - future[target]).abs().mean()
             if not torch.isfinite(loss):
                 self.stopped[name] = step
