@@ -43,7 +43,8 @@
 | `frozen_scores.py`, `frozen_table.py` | scores of the frozen models, their controls and nearest neighbours; tables on all and on common frames | `tests/test_frozen.py` |
 | `tad/twins.py`, `train_twins.py` | latent and pixel twins on a frozen encoder: predictors, references, scores; training with an evaluation on the development set at regular steps | `tests/test_twins.py` |
 | `twins_table.py` | error curves of the twins and their paired differences to the references | |
-| `twins_choice.py` | budget rule, choice of the settings of the twins on the development split, paired differences of `auc_onset` | `tests/test_twins_choice.py` |
+| `twins_choice.py` | budget rule, choice of the settings of the twins on the development split, paired differences of `auc_onset`; with `--step`, the step between frames is given | `tests/test_twins_choice.py` |
+| `vjepa21_table.py` | V-JEPA 2.1 against V-JEPA 2 without a trained network, with the configurations of V-JEPA 2 | `tests/test_vjepa21_table.py` |
 | `twins_seeds.py` | the chosen twins with three seeds on the development split; error on the rebuilt context pixels | `tests/test_twins_seeds.py` |
 | `twins_motion.py` | whether the predictions follow the change of the scene: size and direction of the predicted change (diagnostic) | `tests/test_twins_motion.py` |
 | `final_scores.py` | scores of all final methods with fixed weights; the single run on the test split | `tests/test_final_scores.py` |

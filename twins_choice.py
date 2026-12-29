@@ -1,7 +1,8 @@
-"""Usage: python twins_choice.py [--suffix _double] [--out results/dota/twins_dev]
+"""Usage: python twins_choice.py [--suffix _double] [--encoders vjepa21 --step 2] [--out results/dota/twins_dev]
 
 Budget rule, choice of the training step, of the step between frames, of the learning rate and of the score of the twins
-on the development split, then their paired differences to each other and to the average of the context."""
+on the development split, then their paired differences to each other and to the average of the context.
+With --step, the step between frames is already chosen and only the rest is."""
 import argparse
 import json
 from multiprocessing import Pool
@@ -21,7 +22,10 @@ from tad.twins import TARGETS, last_constant, score_variants
 ENCODERS, STEPS, RATES = ("vjepa2", "videomae"), (1, 2), ("low", "high")
 COMMON = 30     # first frame with a score at both steps
 LIMIT = 2       # %, fall of the error that doubles the budget
-RUN = {(e, s): f"twins_{e}" + ("_step2" if s == 2 else "") for e in ENCODERS for s in STEPS}
+
+
+def run_name(encoder, step):
+    return f"twins_{encoder}" + ("_step2" if step == 2 else "")
 
 
 def falls(log):
@@ -85,6 +89,8 @@ def run_with(run, step, log):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--suffix", default="", help="end of the names of the runs, for the larger budget")
+    p.add_argument("--encoders", nargs="+", default=list(ENCODERS))
+    p.add_argument("--step", type=int, choices=STEPS, help="step between frames, if it is already chosen")
     p.add_argument("--bootstrap", type=int, default=1000)
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--paths", default="configs/paths.yaml")
@@ -98,8 +104,9 @@ def main():
     samples = [np.bincount(rng.integers(0, n, n), minlength=n).astype(float) for _ in range(a.bootstrap)]
 
     logs, steps, scores = {}, {}, {}
-    for key, name in RUN.items():
-        run, index = Path("runs") / (name + a.suffix), window_index(lengths, offset, step=key[1])
+    compared = (a.step,) if a.step else STEPS
+    for key in ((e, s) for e in a.encoders for s in compared):
+        run, index = Path("runs") / (run_name(*key) + a.suffix), window_index(lengths, offset, step=key[1])
         logs[key] = json.loads((run / "log.json").read_text())
         for t in TARGETS:
             for r in RATES:
@@ -113,14 +120,14 @@ def main():
     with Pool(a.workers) as pool:
         every = dict(zip(scores, pool.map(onset, [(s, labels, 0, samples) for s in scores.values()], chunksize=2)))
 
-        models = [(e, t) for e in ENCODERS for t in TARGETS]
+        models = [(e, t) for e in a.encoders for t in TARGETS]
         trials = {(e, s, t): {k[3:]: x for k, x in every.items() if k[:3] == (e, s, t) and k[3] in RATES}
-                  for e, t in models for s in STEPS}
+                  for e, t in models for s in compared}
         value, boot = {}, {}
-        for s in STEPS:
+        for s in compared:
             top = [max(trials[e, s, t].values(), key=lambda x: x[0]) for e, t in models]
             value[s], boot[s] = np.mean([x[0] for x in top]), np.mean([x[1] for x in top], 0)
-        step, step_diff = choose_frame_step(value, boot)
+        step, step_diff = (a.step, None) if a.step else choose_frame_step(value, boot)
         picked = {(e, t): choose_trial(trials[e, step, t]) for e, t in models}
         used = [k for k in scores if k[1] == step]
         common = dict(zip(used, pool.map(onset, [(scores[k], labels, COMMON, samples) for k in used], chunksize=2)))
@@ -141,7 +148,7 @@ def main():
         largest = max(largest, *f.values())
         text += (f"| {e} | {s} | {end - log['config']['eval_every']} and {end} | "
                  + " | ".join(f"{f[f'{t}_{r}']:.2f}" for t in TARGETS for r in RATES) + " |\n")
-    text += f"\n**Largest fall {largest:.2f}%: the budget is {'doubled' if largest > LIMIT else 'not doubled'}.**\n"
+    text += f"\n**Largest fall {largest:.2f}%: the budget is {'to be doubled' if largest > LIMIT else 'not doubled'}.**\n"
     text += ("\n## Every training\n\nMean error score without smoothing, at the training step with the highest auc_onset.\n\n"
              "| encoder | step | twin | rate | training step | auc_onset | best of the 6 scores | average of the context |\n"
              "|---|---:|---|---|---:|---:|---:|---:|\n")
@@ -150,8 +157,9 @@ def main():
         v = max(six, key=six.get)
         text += (f"| {e} | {s} | {t} | {r} | {k} | {every[e, s, t, r, MAIN][0]:.1f} | {six[v]:.1f} ({v}) | "
                  f"{every[e, s, t, 'average', MAIN][0]:.1f} |\n")
-    text += (f"\n## Choice\n\nStep 2 minus step 1, mean of the four models at their best trial: {cell(*step_diff)}. "
-             f"**Step between frames: {step}.**\n\n"
+    reason = (f"Step 2 minus step 1, mean of the four models at their best trial: {cell(*step_diff)}." if step_diff else
+              "The step between frames is the one chosen earlier with the other encoders.")
+    text += (f"\n## Choice\n\n{reason} **Step between frames: {step}.**\n\n"
              "| encoder | twin | chosen | auc_onset | best trial | tied |\n|---|---|---|---:|---|---:|\n")
     for (e, t), (pick, best, tied) in picked.items():
         x = every[e, step, t, *pick]
@@ -159,7 +167,7 @@ def main():
         text += (f"| {e} | {t} | {', '.join(pick)} | {x[0]:.1f} [{low:.1f}, {high:.1f}] | {', '.join(best)}: "
                  f"{every[e, step, t, *best][0]:.1f} | {tied}/12 |\n")
     text += "\n## Differences\n\n| encoder | difference | all frames | common frames |\n|---|---|---:|---:|\n"
-    for e in ENCODERS:
+    for e in a.encoders:
         latent, pixel = ((e, step, t, *picked[e, t][0]) for t in TARGETS)
         mean = [(*k[:3], "average", k[4]) for k in (latent, pixel)]
         rows = [("latent minus pixel", latent, pixel), ("latent minus average of the context", latent, mean[0]),
@@ -169,7 +177,7 @@ def main():
             text += f"| {e} | {title} | " + " | ".join(difference(x, y)) + " |\n"
     text += ("\n## Latent minus pixel at the same rate and score\n\nWithout a role in the verdict.\n\n"
              "| encoder | rate | score | all frames | common frames |\n|---|---|---|---:|---:|\n")
-    for e in ENCODERS:
+    for e in a.encoders:
         for r, v in sorted({picked[e, t][0] for t in TARGETS}, key=rank):
             text += f"| {e} | {r} | {v} | " + " | ".join(difference(*((e, step, t, r, v) for t in TARGETS))) + " |\n"
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
