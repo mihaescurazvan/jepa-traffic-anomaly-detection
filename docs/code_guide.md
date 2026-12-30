@@ -50,6 +50,8 @@
 | `twins_order.py` | whether the score needs the order of the context frames, which is changed before the encoder (diagnostic) | `tests/test_twins_order.py` |
 | `final_scores.py` | scores of all final methods with fixed weights; the single run on the test split | `tests/test_final_scores.py` |
 | `final_table.py` | tables of all final methods, main comparisons and their verdict | `tests/test_final_table.py` |
+| `final_twins.py` | scores of the twins and of their controls with fixed weights; their single run on the test split | `tests/test_final_twins.py` |
+| `final_twins_table.py` | tables of the twins next to the earlier methods; conclusions by the rules fixed before the test run | `tests/test_final_twins.py` |
 | `paper_tables.py` | LaTeX tables of the paper, only from the files in `results/`; published values with their page | – |
 | `views_figure.py`, `train_decoder.py`, `tad/models/decoder.py` | what every final method expected and where it was wrong, as .gif and .png; decoder from V-JEPA 2 features to pixels, only for these figures | `tests/test_views.py` |
 | `clips_figure.py` | saved scores over time on three test clips, chosen by a fixed rule | `tests/test_profile.py` |
@@ -320,6 +322,16 @@ The hand-crafted groups run on Apple silicon (numpy 2.5.5, scikit-learn 1.10.0, 
 The likely cause is the processor and the library versions; which of them was not tested. The other two hand-crafted methods were not measured there. The limits were not changed. The neural methods run on the machine where their development scores were computed.
 
 `final_table.py` writes `results/dota/final_<split>_all.md` and `.json`. On the test split it needs all 38 score files. The alarm thresholds come from the development scores. A frame without a score takes the last score before it; this happens on common frames only where the camera motion could not be estimated. `--against` compares the development tables with those written before, cell by cell.
+
+### The twins
+
+`configs/final_twins.yaml` is the locked list of the twelve twins (two encoders, two targets, three seeds): weights with their sha256, training step, score, controls and comparisons. `final_twins.py` writes one file per method and seed in `scores/final_<split>_twins`; `final_twins_table.py` writes `results/dota/final_twins_<split>.md` and `.json`.
+
+- The rules of the test split are those of `final_scores.py`; the run is also refused while a sha256 of the list is pending. The earlier methods are not scored again: the tables read their saved scores.
+- `--check` compares the development scores with the errors saved during the training, with the same limits as for the other methods.
+- The windows, the batches and bfloat16 are those of the evaluations of `train_twins.py`. The constant control is computed once from the training clips and kept in `runs/final_twins`; its sha256 is in the list.
+- The conclusions follow the table of the protocol: latent against pixel target over V-JEPA 2 on all frames, limited by the pair over VideoMAE. The prediction helps only if the twin is above the average of the context on all and on the common frames.
+- The alarms are counted on the common frames with thresholds from the development split (10%, 5%, 1%, and five frames in a row above the threshold of 5%). Rows with a star are from methods tested before and were added after that run.
 
 ## Scores around the anomaly
 

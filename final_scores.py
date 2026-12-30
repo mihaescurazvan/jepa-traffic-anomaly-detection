@@ -241,12 +241,14 @@ def info(path):
         return json.loads(str(f["__info__"]))
 
 
-def write_check(methods, dev, folder, out):
+def write_check(methods, dev, folder, out, saved=None):
+    """saved: method -> the scores to reproduce; by default those of the file in `dev`."""
+    saved = saved or (lambda m: load_scores(m["dev"], dev))
     labels, rows = [c.labels for c in dev], []
     for n, m in methods.items():
         path = folder / f"{n}.npz"
         if path.exists():
-            rows.append((n, info(path)["git"], compare(load_scores(path, dev), load_scores(m["dev"], dev), labels)))
+            rows.append((n, info(path)["git"], compare(load_scores(path, dev), saved(m), labels)))
         else:
             rows.append((n, "", None))
     done = [r for r in rows if r[2]]

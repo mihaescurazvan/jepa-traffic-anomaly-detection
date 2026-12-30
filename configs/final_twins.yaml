@@ -1,0 +1,65 @@
+# Latent and pixel twins for their single run on the DoTA test split, fixed on 30.12.2026, before any score of a twin on it.
+# Every weight is run once; the methods of configs/final_test.yaml are not run again, their saved scores are used.
+# The settings were chosen on the development split (327 clips) with seed 0, by auc_onset, among 24 for each twin
+# (results/dota/twins_dev.md); seeds 1 and 2 have the same training step and score. V-JEPA 2.1 is not in the list: it
+# stays an ablation on the development split, with one seed.
+test_run: pending
+score_of: the last frame of the window, so the score is causal; the first 30 frames have none
+clips_shorter_than_the_window: no score; the evaluation gives them the median score of the normal frames of dev
+encoders:                # frozen; config holds the windows, the size of the frames and the weights
+  vjepa2:
+    title: V-JEPA 2 ViT-L
+    config: configs/twins_vjepa2_step2.yaml
+    weights: checkpoints/vjepa2_vitl.pt
+    sha256: 2d0b0c17471f5c37f4c15351e1347a1a8b2a05d26813aef5c349282d7dc217ce
+  videomae:
+    title: VideoMAE ViT-L
+    config: configs/twins_videomae_step2.yaml
+    weights: checkpoints/videomae_large.safetensors
+    sha256: 243706355bfd0f9399af7121df22a6d75286d5e03eaf820cad5b6c5570b3efe3
+twins:                   # learning rate low; score: regions, then smoothing over time
+  vjepa2_latent:
+    step: 6750
+    score: mean_s1
+    seeds:
+      0: {weights: runs/twins_vjepa2_step2/best_latent_low.pt, sha256: bade289bc353e6d817db15a40a8ae76f233b42f08c65eac8a70f74594f2ac5af}
+      1: {weights: runs/twins_vjepa2_step2_seed1/chosen_latent_low.pt, sha256: 8749d6281daca4ebca89dc95a75386574f845446074e5f125cf69411d9d64735}
+      2: {weights: runs/twins_vjepa2_step2_seed2/chosen_latent_low.pt, sha256: 6e09b9351eb9c5b23f6e340986b8afa16d9478b9bd2667d7c56c8d33e679f6ed}
+  vjepa2_pixel:
+    step: 7500
+    score: max_s1
+    seeds:
+      0: {weights: runs/twins_vjepa2_step2/best_pixel_low.pt, sha256: 8ce13360ad6fdfc5e65a5d87cee988544a3a4a37ee03c6ababbdd4eac4f502d4}
+      1: {weights: runs/twins_vjepa2_step2_seed1/chosen_pixel_low.pt, sha256: 3ff2e862981a6b25e612abc8f57dcac691fb4673c2e12d8b5d77c5186851a1e4}
+      2: {weights: runs/twins_vjepa2_step2_seed2/chosen_pixel_low.pt, sha256: 0c4499629f17004eedf5dd11eab09382e7ad0a292830c6ea46f9c5c01e76245f}
+  videomae_latent:
+    step: 7500
+    score: max_s1
+    seeds:
+      0: {weights: runs/twins_videomae_step2/best_latent_low.pt, sha256: 3e570815e7affbf1894e6d270d7205f755fc73672c7d165e79178d5832fcf540}
+      1: {weights: runs/twins_videomae_step2_seed1/chosen_latent_low.pt, sha256: 08cff5a0757048b2e163fee2220fce3bc595562868a1cc0e96e2bcb58ed05998}
+      2: {weights: runs/twins_videomae_step2_seed2/chosen_latent_low.pt, sha256: 30b3d1e1e0aff96bdcf1faecffce4e2eaa7984ad3f020d8cd54d6354ddc1f82e}
+  videomae_pixel:
+    step: 6750
+    score: max_s1
+    seeds:
+      0: {weights: runs/twins_videomae_step2/best_pixel_low.pt, sha256: 61b01412d98fbe593feb3ddff5650aa29ae68db7a4217e3e070fc1303ecf5ff8}
+      1: {weights: runs/twins_videomae_step2_seed1/chosen_pixel_low.pt, sha256: e3248fdd1c4176ae359f0c851fdaa7452532c126a80b5cb5c65047aa81bc6444}
+      2: {weights: runs/twins_videomae_step2_seed2/chosen_pixel_low.pt, sha256: 80d04d22fa01021bbd6a2761516d776304c4397e000a8b33af0f40188245776b}
+controls:                # without training, in the space of every twin and with its score
+  kinds: [average, copy, constant, untrained]
+  untrained_seeds: [0, 1, 2, 3, 4]
+  constant:              # mean target of one normal window of every training clip (fit), for every later tubelet and place
+    vjepa2: {file: runs/final_twins/constant_vjepa2.pt, sha256: pending}
+    videomae: {file: runs/final_twins/constant_videomae.pt, sha256: pending}
+comparisons:             # paired differences with 95% intervals over the clips, mean of the metric over the seeds
+  metric: auc_onset
+  main: [vjepa2_latent, vjepa2_pixel]                   # verdict on all frames; the common ones (from frame 30) next to it
+  encoder_control: [videomae_latent, videomae_pixel]    # limits only the wording of the main verdict
+  prediction_helps: average                             # every twin minus this; above zero on all and on the common frames
+  against: [anomaly_frequency, hof_gmm_regions, future_frame, vjepa2_surprise]    # saved scores, without a role in the verdict
+alarms:                  # thresholds from dev, on the common frames; without a role in the choices or in the verdict
+  main: 10               # % of the normal development frames above the threshold
+  more: [5, 1]
+  consecutive: {rate: 5, frames: 5}
+published: {method: MAMTCF, auc_minmax: 76.6}
