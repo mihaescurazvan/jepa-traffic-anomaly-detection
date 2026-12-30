@@ -47,6 +47,7 @@
 | `vjepa21_table.py` | V-JEPA 2.1 against V-JEPA 2 without a trained network, with the configurations of V-JEPA 2 | `tests/test_vjepa21_table.py` |
 | `twins_seeds.py` | the chosen twins with three seeds on the development split; error on the rebuilt context pixels | `tests/test_twins_seeds.py` |
 | `twins_motion.py` | whether the predictions follow the change of the scene: size and direction of the predicted change (diagnostic) | `tests/test_twins_motion.py` |
+| `twins_order.py` | whether the score needs the order of the context frames, which is changed before the encoder (diagnostic) | `tests/test_twins_order.py` |
 | `final_scores.py` | scores of all final methods with fixed weights; the single run on the test split | `tests/test_final_scores.py` |
 | `final_table.py` | tables of all final methods, main comparisons and their verdict | `tests/test_final_table.py` |
 | `paper_tables.py` | LaTeX tables of the paper, only from the files in `results/`; published values with their page | – |
@@ -290,6 +291,7 @@ A window has 16 frames. The model sees the first 8 and predicts the tokens of th
 - `predictors` trains only the named ones, for the seeds of the chosen configuration. The others do not change their result.
 - For the other seeds, `predictors` gives the two chosen twins and the training step of each; its weights are kept as `chosen_<twin>_<rate>.pt`, and no step is chosen again.
 - `seen: low` adds a third predictor, equal to the pixel twin at the start, which is asked for the pixels of the context instead of the later ones. It shows how much detail the tokens keep. It has no anomaly score and does not change the twins (`tests/test_twins.py`).
+- `twins_order.py` reverses or permutes the 8 context frames before the encoder and keeps the later frames and their targets. With the original order it must give the errors saved during the training, and stops otherwise.
 - `--overfit 8` and `--overfit 100` train on a few windows and fail if a twin stays above the limits written at the top of the script. `--speed` measures the encoder, the predictors and the evaluation separately.
 
 ## Final scores and the single test run
