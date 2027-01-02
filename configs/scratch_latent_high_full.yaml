@@ -1,0 +1,5 @@
+# Search: latent target, high learning rate, the published weight of SIGReg.
+base: scratch.yaml
+target: latent
+lr: 0.00025
+weight: 0.09

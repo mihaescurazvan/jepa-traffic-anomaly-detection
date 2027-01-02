@@ -1,0 +1,20 @@
+# Twins trained from scratch: LeWorldModel without actions, with one token per patch. Fixed before any training on driving videos.
+target: latent           # latent: tokens of the next frame; pixel: its pixels, normalised for every patch and channel
+size: 224                # whole frame, no crop
+step: 2                  # distance between the frames of a window; three frames of context and the next one
+seed: 0
+batch: 128               # windows, all from different clips
+steps: 20000
+eval_every: 2000         # 10 evaluations
+eval_batch: 64
+lr: 0.00005              # AdamW; LeWorldModel
+weight: 0.09             # of SIGReg; LeWorldModel
+factor: 128              # of the SIGReg statistic, in place of the 4,096 tokens (ours)
+warmup: 0.01             # share of the steps with a rising rate, then cosine to 0
+weight_decay: 0.001
+clip_grad: 1.0
+flip: 0.5
+light: 0.1               # brightness and contrast, at most +-10%
+pretrain: 0              # share of the steps on BDD100K, before DoTA
+bdd100k: data/bdd100k/frames
+save_memory: false       # gradient checkpointing: slower, the same result

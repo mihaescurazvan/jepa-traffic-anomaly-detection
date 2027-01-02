@@ -1,0 +1,5 @@
+# Search: pixel target, low learning rate, no SIGReg.
+base: scratch.yaml
+target: pixel
+lr: 0.00005
+weight: 0

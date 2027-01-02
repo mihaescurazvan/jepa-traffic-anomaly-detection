@@ -1,0 +1,5 @@
+# Search: pixel target, high learning rate, the published weight of SIGReg.
+base: scratch.yaml
+target: pixel
+lr: 0.00025
+weight: 0.09

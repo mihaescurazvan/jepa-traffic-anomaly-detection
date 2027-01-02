@@ -48,6 +48,10 @@
 | `twins_seeds.py` | the chosen twins with three seeds on the development split; error on the rebuilt context pixels | `tests/test_twins_seeds.py` |
 | `twins_motion.py` | whether the predictions follow the change of the scene: size and direction of the predicted change (diagnostic) | `tests/test_twins_motion.py` |
 | `twins_order.py` | whether the score needs the order of the context frames, which is changed before the encoder (diagnostic) | `tests/test_twins_order.py` |
+| `tad/models/lewm.py`, `tad/scratch.py` | world model without actions, trained from scratch, with a latent or a pixel target; loss, batches and errors | `tests/test_scratch.py` |
+| `tad/collapse.py` | tests of collapse on normal frames: energy, rank, variation between places, motion probes, verdict | `tests/test_scratch.py` |
+| `train_scratch.py` | training of one of these twins; saves weights, region errors and the tests of collapse at regular steps, no AUC | `tests/test_scratch.py` |
+| `scratch_checks.py`, `scratch_choice.py` | table of the tests and comparison of two training lengths; choice on the development split among the trainings that pass | `tests/test_scratch.py` |
 | `final_scores.py` | scores of all final methods with fixed weights; the single run on the test split | `tests/test_final_scores.py` |
 | `final_table.py` | tables of all final methods, main comparisons and their verdict | `tests/test_final_table.py` |
 | `final_twins.py` | scores of the twins and of their controls with fixed weights; their single run on the test split | `tests/test_final_twins.py` |
@@ -295,6 +299,22 @@ A window has 16 frames. The model sees the first 8 and predicts the tokens of th
 - `seen: low` adds a third predictor, equal to the pixel twin at the start, which is asked for the pixels of the context instead of the later ones. It shows how much detail the tokens keep. It has no anomaly score and does not change the twins (`tests/test_twins.py`).
 - `twins_order.py` reverses or permutes the 8 context frames before the encoder and keeps the later frames and their targets. With the original order it must give the errors saved during the training, and stops otherwise.
 - `--overfit 8` and `--overfit 100` train on a few windows and fail if a twin stays above the limits written at the top of the script. `--speed` measures the encoder, the predictors and the evaluation separately.
+
+## Twins trained from scratch
+
+| Item | Implementation |
+|---|---|
+| Model | LeWorldModel without actions: ViT-Tiny on single frames, one token per patch, block-causal predictor of the next frame; a learned constant replaces the actions |
+| Twins | the target is the tokens of the next frame, from the same encoder and with their gradient, or its pixels, normalised for every patch and channel; for the same seed only the last layer differs |
+| Loss | squared error plus SIGReg on one random token of each of the 32 regions; the statistic is multiplied by 128 instead of the number of tokens, which keeps the meaning of the published weight |
+| Batches | 128 windows from different clips, drawn in proportion to the windows of a clip; they depend only on the seed and the step |
+| Score | error on the last frame of a window, from the three frames before it; the first six frames of a clip have none |
+| Tests of collapse | `tad/collapse.py`, on normal development frames, at every evaluation; the rule is applied at the last training step |
+| Order | `train_scratch.py` computes no AUC; `scratch_checks.py` shows the tests; `scratch_choice.py` refuses a stopped training, and a marked one without `--approved` |
+
+- The variation between places is measured after the mean of every place is removed; otherwise the position alone looks like variation.
+- The share of standardised dimensions grows with noise in unused dimensions and the raw share depends on a few large ones. When they disagree, a regression from a token to the pixels of its patch decides.
+- The motion probes read the size of the optical flow in a region from its tokens in two consecutive frames; a single frame holds no motion.
 
 ## Final scores and the single test run
 

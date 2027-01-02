@@ -1,0 +1,6 @@
+# Pilot: latent target, 2,000 steps, seed 0.
+base: scratch.yaml
+target: latent
+seed: 0
+steps: 2000
+eval_every: 500
