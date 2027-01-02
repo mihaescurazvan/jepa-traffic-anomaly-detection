@@ -23,6 +23,8 @@ GROUPS = {"No image": ("middle", "anomaly_frequency"),
           "Frozen, latent": ("vjepa2 surprise", "vjepa2 average", "vjepa2 copy", "vjepa2 untrained", "vjepa2 kNN", "vjepa2 surprise, step 1")}
 MAIN = "vjepa2 surprise"
 AGAINST = ("anomaly_frequency", "HOF + GMM", "future frame, 3 seeds", "vjepa2 average")
+ENCODERS = {"vjepa2": "V-JEPA 2", "videomae": "VideoMAE"}
+CONTROLS = {"": "Trained predictor", " average": "Context average", " copy": "Copy"}
 
 
 def cell(v, sign=""):
@@ -43,6 +45,47 @@ def grouped(rows, metrics, groups=GROUPS):
     return out
 
 
+def twins(t, write):
+    """Tables of the latent and pixel twins, from the results of their test run and of the control with a changed order."""
+    whole, common = t["results"]["all"]
+    diff = {"all": whole["diff"], "common": common["diff"], "source": t["by_source"][0]["diff"]}
+    rows = []
+    for e, name in ENCODERS.items():
+        rows += [r"\midrule"] * bool(rows) + [[rf"\multicolumn{{4}}{{l}}{{\emph{{Encoder: {name}}}}}"]]
+        rows += [[rf"\quad {n}", *(cell(whole["rows"][f"{e} {k}{c}"]["auc_onset"]) for k in ("latent", "pixel")),
+                  cell(diff["all"][f"{e} latent{c} - {e} pixel{c}"]["auc_onset"], "+")] for c, n in CONTROLS.items()]
+    write("twins", tabular("lccc", ["Prediction", "Latent target", "Pixel target", "Latent minus pixel"], rows))
+    pairs = [(f"{n}, latent $-$ pixel", f"{e} latent - {e} pixel") for e, n in ENCODERS.items()]
+    means = [(f"{n}, {k} twin $-$ average", f"{e} {k} - {e} {k} average") for e, n in ENCODERS.items() for k in ("latent", "pixel")]
+    line = lambda n, d: [n, *(cell(diff[s][d]["auc_onset"], "+") for s in diff)]
+    write("twins_comparisons", tabular("lccc", ["Difference", "All frames", "Common frames", "All frames, by source video"], [
+        *(line(*x) for x in pairs), r"\midrule", *(line(*x) for x in means)]))
+
+    rows = []
+    for e, name in ENCODERS.items():
+        for k in ("latent", "pixel"):
+            rows += [r"\midrule"] * bool(rows) + [[rf"\multicolumn{{5}}{{l}}{{\emph{{{name}, {k} target}}}}"]]
+            other = {"vjepa2 latent": {", max_s1": "Trained, maximum of the regions"}, "vjepa2 pixel": {", mean_s1": "Trained, mean of the regions"}}.get(f"{e} {k}", {})
+            rows += [[rf"\quad {n}", *(cell(whole["rows"][f"{e} {k}{c}"][m]) for m in ("auc", "auc_minmax", "auc_position", "auc_onset"))]
+                     for c, n in ({"": "Trained predictor"} | other | {" average": "Context average", " copy": "Copy", " constant": "Constant", " untrained": "Untrained predictor"}).items()]
+    write("twins_all", tabular("lcccc", ["Prediction", "Frame-level AUC", "Min-max AUC", "Stratified AUC", "Onset AUC"], rows))
+    ego, other = (t["results"][s][0] for s in ("ego", "non_ego"))
+    write("twins_subsets", tabular("lcc", ["Onset AUC", f"Ego ({ego['clips']} clips)", f"Non-ego ({other['clips']} clips)"], [
+        [NAMES["anomaly_frequency"], *(cell(s["rows"]["anomaly_frequency"]["auc_onset"]) for s in (ego, other))],
+        *([f"{n}, {k} twin", *(cell(s["rows"][f"{e} {k}"]["auc_onset"]) for s in (ego, other))] for e, n in ENCODERS.items() for k in ("latent", "pixel")),
+        r"\midrule", *([n, *(cell(s["diff"][d]["auc_onset"], "+") for s in (ego, other))] for n, d in pairs + means)]))
+    write("twins_alarms", tabular("lcccc", ["Method", "Average precision", "Recall", "False alarm rate", "Delay (frames)"], [
+        [f"{n}, {k} twin", *(cell(common["rows"][f"{e} {k}"][m]) for m in ("ap", "recall", "false_alarms", "delay"))]
+        for e, n in ENCODERS.items() for k in ("latent", "pixel")]))
+
+    table = [[c.strip() for c in s.strip("|").split("|")] for s in (RESULTS / "twins_order.md").read_text().splitlines() if s.startswith("| v")]
+    model = {"twin": "trained predictor", "average of the context": "context average"}
+    sign = lambda v: v.replace("-", "$-$").replace("+", "$+$")
+    write("twins_order", tabular("llcc", ["Model", "Order", "Error, change in \\%", "Onset AUC, change in points"], [
+        [f"{ENCODERS[r[0]]}, {r[1]}, {model[r[2]]}" if r[3] == "reversed" else "", r[3], sign(r[5]), sign(r[7])]
+        for r in table if r[3] != "original" and r[2] in model]))
+
+
 def categories(path):
     """{method: values} and the names with their sizes, from the table of the .md file."""
     lines = path.read_text().split("## Categories")[1].splitlines()
@@ -58,6 +101,7 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     test, profile, course = (json.loads((RESULTS / f"{n}.json").read_text()) for n in ("final_test_all", "profile_test", "course_dev"))
+    pairs = json.loads((RESULTS / "final_twins_test.json").read_text())
     whole, common = test["results"]["all"]
     auc = ("auc", "auc_position", "auc_onset")
 
@@ -120,7 +164,10 @@ def main():
               "vjepa2 surprise, step 1"):
         every, objects = lit[m]
         rows.append([rf"\quad {NAMES.get(m, 'AnoPred, all losses (check)')}", f"{objects:.1f}", f"{every:.1f}", "1{,}286 / 1{,}402", "min-max"])
+    rows += [[rf"\quad V-JEPA 2, {k} twin", f"{pairs['literature'][f'vjepa2 {k}'][1]:.1f}", f"{pairs['literature'][f'vjepa2 {k}'][0]:.1f}",
+              "1{,}286 / 1{,}402", "min-max"] for k in ("latent", "pixel")]
     write("literature", tabular("lcccc", ["Method", "AUC", "AUC, all clips", "Test clips", "Normalization"], rows))
+    twins(pairs, write)
     print(f"{len(list(out.glob('*.tex')))} tables in {out}")
 
 
