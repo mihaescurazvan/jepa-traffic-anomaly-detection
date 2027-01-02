@@ -376,6 +376,40 @@ def test_choice_prefers_the_simplest_of_the_tied():
     assert scratch_choice.rank(("scratch_latent_low_full", "mean_s1")) < scratch_choice.rank(("scratch_latent_low_small", "mean_s1"))
 
 
+def test_choice_from_saved_runs(tmp_path, monkeypatch, capsys):
+    """Made-up clips and errors: the whole script, with a stopped training, a marked one and a stopped training step."""
+    rng = np.random.default_rng(0)
+    clips = [Clip(f"v{i}_0", 30, 8 + i, 20 + i // 2, "", True, f"v{i}") for i in range(12)]
+    monkeypatch.setattr(scratch_choice, "load_split", lambda root, split: clips)
+    monkeypatch.setattr(scratch_choice, "split_dev", lambda c: ([], c))
+    anomalous = np.concatenate([c.labels[6:] for c in clips])
+    strength = {"scratch_latent_high_small": 3, "scratch_latent_high_full": 9, "scratch_pixel_low_small": 1}
+    for run in scratch_checks.RUNS:
+        folder = tmp_path / "runs" / run
+        folder.mkdir(parents=True)
+        made = log(stop=["copy"] if run == "scratch_latent_high_full" else [], mark=["space"] if run == "scratch_pixel_high_full" else [],
+                   spaces=("stop", "pass"))
+        (folder / "log.json").write_text(json.dumps(made | {"config": {"steps": 20, "step": 2}}))
+        for step in (10, 20):
+            errors = {k: rng.random((len(anomalous), 1, 33)) for k in ("model", "average", "copy", "spread")}
+            errors["model"] += strength.get(run, 0) * anomalous[:, None, None] * (1 if step == 20 else 5)
+            np.savez(folder / f"errors_step{step:06d}.npz", **errors)
+    (tmp_path / "paths.yaml").write_text("annotations: none\n")
+    monkeypatch.chdir(tmp_path)
+    arguments = ["scratch_choice.py", "--workers", "2", "--bootstrap", "50", "--paths", "paths.yaml", "--out", "out"]
+    monkeypatch.setattr("sys.argv", arguments)
+    with pytest.raises(SystemExit, match="scratch_pixel_high_full"):
+        scratch_choice.main()
+    assert not (tmp_path / "out.md").exists()
+    monkeypatch.setattr("sys.argv", [*arguments, "--approved", "scratch_pixel_high_full"])
+    scratch_choice.main()
+    text = (tmp_path / "out.md").read_text()
+    assert "| scratch_latent_high_full | stopped | – |" in text and "| scratch_latent_high_small | passed | 20 | 100.0 |" in text
+    assert "| latent | scratch_latent_high_small, mean_s1 |" in text
+    best = text.split("## Best trials, without a role in the verdict")[1]
+    assert best.count("scratch_latent_high_small") == 1 and best.count("scratch_pixel_") == 1
+
+
 def test_configurations():
     base = load_config(ROOT / "configs/scratch.yaml")
     grid = {r: load_config(ROOT / f"configs/{r}.yaml") for r in scratch_checks.RUNS}

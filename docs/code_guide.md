@@ -311,6 +311,7 @@ A window has 16 frames. The model sees the first 8 and predicts the tokens of th
 | Score | error on the last frame of a window, from the three frames before it; the first six frames of a clip have none |
 | Tests of collapse | `tad/collapse.py`, on normal development frames, at every evaluation; the rule is applied at the last training step |
 | Order | `train_scratch.py` computes no AUC; `scratch_checks.py` shows the tests; `scratch_choice.py` refuses a stopped training, and a marked one without `--approved` |
+| Files | the weights of every evaluation, until the training step is chosen; with `keep_weights: false` only those of the last step |
 
 - The variation between places is measured after the mean of every place is removed; otherwise the position alone looks like variation.
 - The share of standardised dimensions grows with noise in unused dimensions and the raw share depends on a few large ones. When they disagree, a regression from a token to the pixels of its patch decides.

@@ -107,10 +107,15 @@ def main():
     for t, ((r, v), best, tied) in picked.items():
         text += f"| {t} | {r}, {v} | {steps[r]} | {full((r, 'model', v))} | {', '.join(best)}: {every[best[0], 'model', best[1]][0]:.1f} | {tied} |\n"
     (lr, lv), (pr, pv) = (picked[t][0] for t in TARGETS)
+    (blr, blv), (bpr, bpv) = (picked[t][1] for t in TARGETS)
     text += ("\n| difference | auc_onset |\n|---|---:|\n"
              f"| latent minus pixel | {difference((lr, 'model', lv), (pr, 'model', pv))} |\n"
              f"| latent minus its mean of the context | {difference((lr, 'model', lv), (lr, 'average', lv))} |\n"
-             f"| pixel minus its mean of the context | {difference((pr, 'model', pv), (pr, 'average', pv))} |\n")
+             f"| pixel minus its mean of the context | {difference((pr, 'model', pv), (pr, 'average', pv))} |\n\n"
+             "## Best trials, without a role in the verdict\n\nThe same difference between the trials with the highest auc_onset, before the rule "
+             "for ties. Both values are more optimistic than those of the chosen trials.\n\n"
+             f"| latent | pixel | latent minus pixel |\n|---|---|---:|\n| {blr}, {blv} | {bpr}, {bpv} | "
+             f"{difference((blr, 'model', blv), (bpr, 'model', bpv))} |\n")
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out + ".md").write_text(text)
     print(text)

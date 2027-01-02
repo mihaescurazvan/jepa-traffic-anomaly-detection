@@ -24,7 +24,7 @@ from tad.data.color import ColorBank
 from tad.data.dota import Clip, is_consistent, load_split, sample_clips, split_dev
 from tad.data.windows import training_index
 from tad.future import window_index
-from tad.models.lewm import Twin, patch_pixels
+from tad.models.lewm import TARGETS, Twin, patch_pixels
 from tad.scores import GIT_HASH
 from tad.scratch import calibrate, draw_batch, encode_windows, make_optimizer, measure, update, windows
 from tad.twins import augment, clip_means
@@ -33,6 +33,7 @@ from train_twins import few_windows, memory, wait, write_npz
 from twins_motion import partners
 
 LENGTH = 4                          # three frames of context and the next one
+RESERVED = 240_000 + 33_454 + 15_000  # frames that stay on the GPU in the longest case: BDD100K, development and comparison clips
 UNTRAINED = range(100, 105)         # seeds of the encoders without training
 OVERFIT = {8: 0.5, 100: 0.9}        # largest error allowed, as a share of the mean of the context
 BDD100K = "e32f656e2000fc72f75c768fe492eec18f049cc12fc5e7b996b311ccece1861f"     # sha256 of configs/bdd100k_final.csv
@@ -164,9 +165,13 @@ def overfit(model, frames, index, cfg, steps, device):
 
 
 def speed(cfg, frames, index, clip, steps, device, warm=10):
-    """Seconds per step and memory, with and without gradient checkpointing. The weights are thrown away."""
-    for save_memory in (False, True):
-        model = Twin(cfg["target"], cfg["seed"], save_memory=save_memory).to(device)
+    """Seconds per step and memory of both twins, with and without gradient checkpointing, and seconds of the evaluation.
+
+    On the GPU the memory of all frames is taken first, so that a model that does not fit is seen here. Nothing is saved."""
+    frames_of_training = torch.empty((RESERVED - len(frames), *frames.shape[1:]), dtype=torch.uint8, device=device) if device == "cuda" else None
+    for target, save_memory in ((t, s) for t in TARGETS for s in (False, True)):
+        name = f"{target}, checkpointing {'on' if save_memory else 'off'}"
+        model = Twin(target, cfg["seed"], save_memory=save_memory).to(device)
         optimizer = make_optimizer(model, cfg)
         if device == "cuda":
             torch.cuda.empty_cache()
@@ -177,10 +182,15 @@ def speed(cfg, frames, index, clip, steps, device, warm=10):
                 x = augment(windows(frames, index[draw_batch(clip, step, cfg["batch"], cfg["seed"])], device),
                             np.random.default_rng([cfg["seed"], step, 1]), cfg["flip"], cfg["light"])
                 update(model, optimizer, x, cfg, step, cfg["steps"])
-            print(f"checkpointing {save_memory}: {(wait(device) - start) / (steps - warm):.3f} s per step, memory {memory(device)}", flush=True)
+            print(f"{name}: {(wait(device) - start) / (steps - warm):.3f} s per step, memory {memory(device)} with all frames", flush=True)
+            if not save_memory:
+                start = wait(device)
+                measure(model, frames, index[:640], cfg["eval_batch"], device)
+                print(f"{target}: {(wait(device) - start) / 0.64:.1f} s for the errors of 1,000 windows", flush=True)
         except torch.cuda.OutOfMemoryError:
-            print(f"checkpointing {save_memory}: does not fit", flush=True)
+            print(f"{name}: does not fit", flush=True)
         del model, optimizer
+    del frames_of_training
 
 
 def main():
@@ -189,7 +199,7 @@ def main():
     ap.add_argument("--resume", action="store_true", help="continue from last.pt, if there is one")
     ap.add_argument("--overfit", type=int, choices=list(OVERFIT), help="only this number of windows, from different clips")
     ap.add_argument("--overfit-steps", type=int, default=2000)
-    ap.add_argument("--speed", type=int, help="only measure this number of steps, on 300 clips")
+    ap.add_argument("--speed", type=int, help="only measure this number of steps for both twins, on 300 clips")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--paths", default="configs/paths.yaml")
     a = ap.parse_args()
@@ -267,20 +277,25 @@ def main():
             print(f"step {done}/{cfg['steps']}  {stage}  error {error:.4f}  regulariser {spread:.3f}  {seconds:.2f} s per step", flush=True)
             losses, begin = [], time.time()
         if done % cfg["eval_every"] == 0:
+            begin = wait(device)
             errors = measure(model, dev.frames, checks.index, cfg["eval_batch"], device)
             save_atomic(run / f"errors_step{done:06d}.npz", lambda p: write_npz(p, errors))
-            save_atomic(run / f"weights_step{done:06d}.pt", lambda p: torch.save(
-                {"model": model.state_dict(), "config": cfg, "step": done, "git": GIT_HASH}, p))
+            if cfg["keep_weights"]:
+                save_atomic(run / f"weights_step{done:06d}.pt", lambda p: torch.save(
+                    {"model": model.state_dict(), "config": cfg, "step": done, "git": GIT_HASH}, p))
             row = checks.row(model, log["untrained"])
             fit_errors = measure(model, seen.frames, seen_index, cfg["eval_batch"], device)
             row["fit"] = {k: float(clip_means(v, seen.clip_of(seen_index)).mean()) for k, v in fit_errors.items()}
-            log["points"].append({"step": done, **row})
+            log["points"].append({"step": done, "seconds": round(wait(device) - begin, 1), **row})
             state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": done, "git": GIT_HASH, "log": log}
             if done == cfg["steps"]:
                 del state["optimizer"]
+                if cfg["keep_weights"]:     # already in the file of the last step
+                    del state["model"]
             save_atomic(run / "last.pt", lambda p: torch.save(state, p))
             save_atomic(run / "log.json", lambda p: p.write_text(json.dumps(log)))
             show(done, row)
+            print(f"  evaluated in {log['points'][-1]['seconds']:.0f} s", flush=True)
             losses, begin = [], time.time()
     check_causal(model, dev.frames[:dev.lengths[0]], cfg, device)
     print(f"DONE in {(time.time() - start) / 60:.1f} min, memory {memory(device)}", flush=True)

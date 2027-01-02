@@ -4,3 +4,4 @@ target: pixel
 seed: 0
 steps: 2000
 eval_every: 500
+keep_weights: false      # no training step is chosen from the pilot

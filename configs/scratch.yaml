@@ -17,4 +17,5 @@ flip: 0.5
 light: 0.1               # brightness and contrast, at most +-10%
 pretrain: 0              # share of the steps on BDD100K, before DoTA
 bdd100k: data/bdd100k/frames
+keep_weights: true       # of every evaluation, until the training step is chosen; if false, only those of the last step
 save_memory: false       # gradient checkpointing: slower, the same result
