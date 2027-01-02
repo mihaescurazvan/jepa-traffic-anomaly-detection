@@ -18,4 +18,4 @@ light: 0.1               # brightness and contrast, at most +-10%
 pretrain: 0              # share of the steps on BDD100K, before DoTA
 bdd100k: data/bdd100k/frames
 keep_weights: true       # of every evaluation, until the training step is chosen; if false, only those of the last step
-save_memory: false       # gradient checkpointing: slower, the same result
+save_memory: true        # gradient checkpointing: the same result; without it the model does not fit on an 80 GB GPU

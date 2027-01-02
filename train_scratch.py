@@ -183,7 +183,7 @@ def speed(cfg, frames, index, clip, steps, device, warm=10):
                             np.random.default_rng([cfg["seed"], step, 1]), cfg["flip"], cfg["light"])
                 update(model, optimizer, x, cfg, step, cfg["steps"])
             print(f"{name}: {(wait(device) - start) / (steps - warm):.3f} s per step, memory {memory(device)} with all frames", flush=True)
-            if not save_memory:
+            if save_memory:
                 start = wait(device)
                 measure(model, frames, index[:640], cfg["eval_batch"], device)
                 print(f"{target}: {(wait(device) - start) / 0.64:.1f} s for the errors of 1,000 windows", flush=True)
