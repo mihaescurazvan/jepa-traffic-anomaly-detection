@@ -21,13 +21,13 @@ The prediction can be made in two spaces. A model that predicts **pixels** must 
 1. **The position of a frame in its clip biases the evaluation on DoTA.** The clips are cut around the accident, so a score that never looks at the images reaches a frame-level AUC of 81.0%, above the best unsupervised result we found in the literature (76.6%). We measure this effect and report every method next to such baselines.
 2. **An evaluation that controls for it.** The *onset AUC* compares only frames at the same relative position and leaves out the frames after the anomaly, where stopped vehicles reward any score that measures motion.
 3. **The surprise of a frozen V-JEPA 2 on dashcam videos,** with controls that separate the contribution of the predictor from that of the representation.
-4. **One protocol for all methods.** Hand-crafted features, networks trained on pixels and frozen video models share the splits, the metrics and the number of configurations tried. The test set was evaluated once, with methods and comparisons fixed in advance.
+4. **One protocol for all methods.** Hand-crafted features, networks trained on pixels and frozen video models share the splits, the metrics and the number of configurations tried. Every method was evaluated once on the test set, with the methods and comparisons fixed in advance.
 5. **Views of what every method expects and where it is wrong,** on clips chosen by a fixed rule, including the predicted features of V-JEPA 2 decoded to images.
-6. **Latent and pixel twins (in progress).** Two predictors with the same frozen encoder, architecture, data and budget, which differ only in the target and the output layer. They are designed to answer the research question directly; no result is claimed yet.
+6. **Latent and pixel twins.** Two predictors with the same frozen encoder, architecture, data and budget, which differ only in the target and the output layer. They answer the research question for a frozen encoder.
 
 ## Main results
 
-DoTA test set, 1,402 clips, evaluated once. AUC in %, with 95% bootstrap intervals over clips for the onset AUC, our main criterion.
+DoTA test set, 1,402 clips, each method evaluated once. AUC in %, with 95% bootstrap intervals over clips for the onset AUC, our main criterion.
 
 | Method | Space of the error | Onset AUC | Frame-level AUC |
 |---|---|---:|---:|
@@ -49,7 +49,24 @@ DoTA test set, 1,402 clips, evaluated once. AUC in %, with 95% bootstrap interva
 **What they do not show**
 
 - *State of the art.* With the per-clip normalisation used in the literature, V-JEPA 2 reaches 67.4%, below the published 76.6% of MAMTCF. Under the standard frame-level AUC it also remains below HOF + GMM.
-- *That latent prediction is better than pixel prediction.* V-JEPA 2 and VideoMAE also differ in training data, objective and input. This is the question of the twins.
+- *That latent prediction is better than pixel prediction.* V-JEPA 2 and VideoMAE also differ in training data, objective and input. The twins below separate the target from these differences.
+
+### Latent against pixel target
+
+Each pair of twins shares the frozen encoder, the input, the predictor, the data and the budget. The list of models and the rules were fixed before this second evaluation on the test set, which covers only the twins and their controls. Onset AUC, mean of 3 seeds, paired 95% intervals over clips.
+
+| Frozen encoder | Latent target | Pixel target | Latent minus pixel |
+|---|---:|---:|---:|
+| V-JEPA 2 | 66.7 [64.5, 69.0] | 56.7 [54.4, 59.0] | **+10.0 [7.7, 12.3]** |
+| VideoMAE | 64.5 [62.3, 66.5] | 58.4 [56.1, 60.6] | +6.1 [3.8, 8.4] |
+
+- Over a frozen encoder, the latent target detects the anomalies better than the pixel target, with both encoders.
+- Much of the difference is present without a predictor: for the average of the context it is already 8.4 points [6.0, 10.6] over V-JEPA 2 and 4.9 [2.8, 7.2] over VideoMAE.
+- The prediction adds to the average of the context for three of the four twins; for the pixel twin over V-JEPA 2 the gain is not established (+1.4 [-0.4, 3.2]).
+- The latent twin is not shown to be better than the surprise of the original V-JEPA 2 (+1.0 [-0.3, 2.3]), and it stays below the state of the art under the per-clip normalisation (68.5%).
+- On accidents that do not involve the recording vehicle, the difference over V-JEPA 2 is not established (+3.2 [-0.6, 7.2]).
+
+All comparisons: [`final_twins_test.md`](results/dota/final_twins_test.md).
 
 ### Detection at a fixed threshold
 

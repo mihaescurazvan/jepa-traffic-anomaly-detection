@@ -3,7 +3,7 @@
 # The settings were chosen on the development split (327 clips) with seed 0, by auc_onset, among 24 for each twin
 # (results/dota/twins_dev.md); seeds 1 and 2 have the same training step and score. V-JEPA 2.1 is not in the list: it
 # stays an ablation on the development split, with one seed.
-test_run: pending
+test_run: 2027-01-02    # once, results/dota/final_twins_test.md
 score_of: the last frame of the window, so the score is causal; the first 30 frames have none
 clips_shorter_than_the_window: no score; the evaluation gives them the median score of the normal frames of dev
 encoders:                # frozen; config holds the windows, the size of the frames and the weights
