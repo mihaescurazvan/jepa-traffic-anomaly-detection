@@ -50,8 +50,8 @@ controls:                # without training, in the space of every twin and with
   kinds: [average, copy, constant, untrained]
   untrained_seeds: [0, 1, 2, 3, 4]
   constant:              # mean target of one normal window of every training clip (fit), for every later tubelet and place
-    vjepa2: {file: runs/final_twins/constant_vjepa2.pt, sha256: pending}
-    videomae: {file: runs/final_twins/constant_videomae.pt, sha256: pending}
+    vjepa2: {file: runs/final_twins/constant_vjepa2.pt, sha256: 184aecd4579e878c47f1517509f61f252a720188a1c1e78328cb974cc334879c}
+    videomae: {file: runs/final_twins/constant_videomae.pt, sha256: d8cbce742b84aab95e0a9623670b1061bdbfaabdb8178147611ff74d8f60f9d6}
 comparisons:             # paired differences with 95% intervals over the clips, mean of the metric over the seeds
   metric: auc_onset
   main: [vjepa2_latent, vjepa2_pixel]                   # verdict on all frames; the common ones (from frame 30) next to it
